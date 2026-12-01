@@ -217,6 +217,8 @@ class CliTest(unittest.TestCase):
         self.assertEqual((meta['mode'], meta['groups']['rest']), ('subagent', REST))
         self.assertIn(f"- Write your report to: {root / 'timing' / 'grade.md'}", out)
         self.assertIn(f"- Your proofs directory, for each proof test you keep: {root / 'timing' / 'proofs'}", out)
+        self.assertIn(f"- Your refuted directory, for each test that refutes a suspect: {root / 'timing' / 'proofs' / 'refuted'}",
+                      out)
 
     def test_a_skipped_lens_gets_no_grader_and_no_proof_copy(self) -> None:
         out = self.prep('--groups', 'timing=L1,L7', '--groups', f"rest={','.join(l for l in REST if l != 'L3')}", '--skip', 'L2,L3')

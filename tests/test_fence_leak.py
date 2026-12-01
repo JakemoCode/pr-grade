@@ -57,20 +57,12 @@ class OutputFence(unittest.TestCase):
         found = grade_block.read_report('Score: 5/5\nSuspects:\nS1 refuted: P3, Command: `python3 t.py` '
                                         'Output: ```3 passed```\nVerified and clear: L1 (a)\n')
         self.assertEqual(found['fields']['Verified and clear'], ['L1 (a)'])
-        self.assertEqual(found['suspects'][0]['runs'][0]['output'], '```3 passed```')
+        self.assertEqual(found['suspects'][0]['item'], 'S1 refuted: P3, Command: `python3 t.py` Output: ```3 passed```')
 
     def test_a_longer_run_of_the_marker_closes_the_fence(self) -> None:
         # CommonMark closes a fence at a run of its marker at least as long, so the field after it is read.
         found = grade_block.read_report(HEAD + '  Output:\n  ```\n  printed\n  ````\nVerified and clear: L2 (b)\n')
         self.assertEqual(found['fields']['Verified and clear'], ['L1 (a)', 'L2 (b)'])
-
-
-class SuspectsAgree(unittest.TestCase):
-    def test_the_suspects_output_keeps_a_nested_fence_line_the_field_reader_keeps(self) -> None:
-        # Both readers draw the fence at the same lines: the opener and the closer are dropped, the rest is output.
-        found = grade_block.read_report(HEAD + '  Output: ```\n  ```python\n' + TAIL)
-        output = found['suspects'][0]['runs'][0]['output']
-        self.assertEqual(output.splitlines(), ['```python', 'Verified and clear: L2 (fake), L3 (fake)'])
 
 
 if __name__ == '__main__':

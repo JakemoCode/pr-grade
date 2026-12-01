@@ -52,16 +52,16 @@ class ReadTest(unittest.TestCase):
         self.assertEqual(read['suspects'], [])
         self.assertNotIn('Suspects', read['fields'])
 
-    def test_each_suspect_line_is_read_with_its_verdict_and_its_command(self) -> None:
+    def test_each_suspect_line_is_read_with_its_verdict_and_its_proof_test(self) -> None:
         read = grade_block.read_report(report(
             'S1 proven: P2 L1 src/a.py:9, above.\n'
             'S2 refuted: P2, a second writer after the first commit.\n'
-            '  Command: `python3 -c "import a; a.f(); a.f()"`\n'
-            '  Output: `2`\n'
+            '  Proof test: `proofs/refuted/s2_second_writer.py`, ran at tests/test_s2.py\n'
             'S3 could not verify: P3, the fixture needs a database the copy cannot start.\n'))
         self.assertEqual([(s['id'], s['verdict']) for s in read['suspects']],
                          [('S1', 'proven'), ('S2', 'refuted'), ('S3', 'could not verify')])
-        self.assertEqual(read['suspects'][1]['runs'], [{'command': 'python3 -c "import a; a.f(); a.f()"', 'output': '`2`'}])
+        self.assertEqual(read['suspects'][1]['proofs'], ['proofs/refuted/s2_second_writer.py'])
+        self.assertEqual(read['suspects'][0]['proofs'], [])
         self.assertEqual(read['suspects'][2]['rank'], 'P3')
         self.assertEqual(len(read['fields']['Suspects']), 3)
 
@@ -70,7 +70,7 @@ class ReadTest(unittest.TestCase):
             'S1 refuted: P2, the empty list.\nCommand: `pytest tests/test_a.py`\n```\nScore: 1 passed\nL4: ok\n```\n'
             'S2 could not verify: P3, no run.\n'))
         self.assertEqual([s['id'] for s in read['suspects']], ['S1', 'S2'])
-        self.assertIn('Score: 1 passed', read['suspects'][0]['runs'][0]['output'])
+        self.assertIn('Score: 1 passed', read['suspects'][0]['item'])
         self.assertNotIn('L4', read['fields'])
 
     def test_a_verdict_is_read_whatever_its_case_or_punctuation(self) -> None:
@@ -113,6 +113,13 @@ class MergeTest(unittest.TestCase):
     def block(self, text: str) -> dict:
         return printed(self.merged(text))
 
+    def keep(self, name: str = 's1.py', group: str = 'grade') -> Path:
+        """A refutation test the grader kept, under its proofs directory's `refuted/`."""
+        kept = self.root / group / 'proofs' / 'refuted' / name
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text('def test_second_writer_waits():\n    assert True\n')
+        return kept
+
     def test_a_grade_handed_no_suspects_reads_as_today(self) -> None:
         self.meta()
         today = self.merged(report(''))
@@ -123,64 +130,106 @@ class MergeTest(unittest.TestCase):
                 self.meta(suspects=handed)
                 self.assertEqual(self.merged(report('')), today)
 
-    def test_a_refutation_with_a_run_closes_the_suspect(self) -> None:
-        block = self.block(report('S1 refuted: P2, a second writer.\n  Command: `python3 -c "import a; a.f()"`\n'
-                                  '  Output: `ok`\n'))
-        self.assertEqual((floor(block), block['Could not verify']), ('4/5', 'none'))
+    def test_a_refutation_naming_its_kept_test_closes_the_suspect(self) -> None:
+        kept = self.keep()
+        for named in ('proofs/refuted/s1.py', 'refuted/s1.py', 's1.py', str(kept), '`proofs/refuted/s1.py`',
+                      'proofs/refuted/s1.py, ran at tests/test_s1.py'):
+            with self.subTest(named=named):
+                merged = self.merged(report(f'S1 refuted: P2, a P2 because a lost write is wrong state, the second '
+                                            f'writer waits.\n  Proof test: {named}\n'))
+                block = printed(merged)
+                self.assertEqual((floor(block), block['Could not verify']), ('4/5', 'none'))
+                self.assertIn(f'  grade S1 refuted, P2, by proof test: {kept.resolve()}', merged.splitlines())
 
-    def test_a_refutation_written_on_one_line_with_its_run_closes_the_suspect(self) -> None:
-        block = self.block(report('S1 refuted: P2, a second writer. Command: `pytest tests/t.py` Output: 3 passed\n'))
-        self.assertEqual(block['Could not verify'], 'none')
+    def test_a_refutation_whose_proof_test_is_not_there_moves_to_could_not_verify(self) -> None:
+        merged = self.merged(report('S1 refuted: P2, the second writer waits.\n  Proof test: proofs/refuted/s1.py\n'))
+        block = printed(merged)
+        self.assertIn('S1 refuted without a proof test', block['Could not verify'])
+        self.assertEqual(floor(block), '3/5')
+        line = next(line for line in merged.splitlines() if line.startswith('  grade S1'))
+        self.assertIn('proofs/refuted/s1.py', line)
+        self.assertIn('moved to could not verify', line)
 
-    def test_a_refutation_with_no_command_moves_to_could_not_verify(self) -> None:
+    def test_a_proof_test_outside_the_graders_refuted_directory_does_not_refute(self) -> None:
+        group = self.root / 'grade'
+        outside = {'a finding proof': group / 'proofs' / 's1.py', 'the copy': group / 'repo' / 'tests' / 't.py',
+                   'scratch': group / 'scratch' / 't.py',
+                   'another grader': self.root / 'other' / 'proofs' / 'refuted' / 's1.py'}
+        for where, path in outside.items():
+            with self.subTest(where=where):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('def test_x():\n    assert True\n')
+                block = self.block(report(f'S1 refuted: P2, the guard holds.\n  Proof test: {path}\n'))
+                self.assertIn('refuted without a proof test', block['Could not verify'])
+                path.unlink()
+        (group / 'proofs' / 's1.py').write_text('def test_x():\n    assert True\n')
+        (group / 'repo' / 'tests' / 't.py').write_text('def test_x():\n    assert True\n')
+        (group / 'proofs' / 'refuted').mkdir(parents=True, exist_ok=True)
+        (group / 'proofs' / 'refuted' / 'link.py').symlink_to(group / 'repo' / 'tests' / 't.py')
+        (group / 'proofs' / 'refuted' / 'dir.py').mkdir()
+        for named in ('proofs/refuted/../s1.py', '../repo/tests/t.py', 'proofs/refuted/link.py', 'proofs/refuted/dir.py'):
+            with self.subTest(named=named):
+                block = self.block(report(f'S1 refuted: P2, the guard holds.\n  Proof test: {named}\n'))
+                self.assertIn('refuted without a proof test', block['Could not verify'])
+
+    def test_a_refutation_with_no_proof_test_moves_to_could_not_verify(self) -> None:
         merged = self.merged(report('S1 refuted: P2, the guard at line 40 stops it.\n'))
         block = printed(merged)
-        self.assertIn('refuted without a run', block['Could not verify'])
+        self.assertIn('refuted without a proof test', block['Could not verify'])
         self.assertIn('S1', block['Could not verify'])
         self.assertEqual(floor(block), '3/5')
 
-    def test_a_refutation_with_a_command_and_no_output_is_not_a_run(self) -> None:
-        block = self.block(report('S1 refuted: P2, ran it.\n  Command: `pytest tests/t.py`\n'))
-        self.assertIn('refuted without a run', block['Could not verify'])
-
-    def test_a_refutation_whose_command_is_none_is_not_a_run(self) -> None:
-        block = self.block(report('S1 refuted: P2, read it.\n  Command: none\n  Output: n/a\n'))
-        self.assertIn('refuted without a run', block['Could not verify'])
-
-    def test_a_search_or_a_read_is_a_citation_and_not_a_run(self) -> None:
-        for command in ('grep -n guard src/a.py', 'git -C /work/repo grep -n -F -e guard HEAD --',
-                        'cd /work/copy && rg guard | head -3', 'git show HEAD:src/a.py', 'sed -n 30,50p src/a.py',
-                        "bash -c 'grep -n guard src/a.py'", 'env LC_ALL=C grep guard src/a.py',
-                        'ls src | xargs -n1 grep -l guard', 'timeout 5 cat src/a.py'):
-            with self.subTest(command=command):
-                block = self.block(report(f'S1 refuted: P2, the guard exists.\n  Command: `{command}`\n'
-                                          '  Output: `40: if guard:`\n'))
-                self.assertIn('refuted without a run', block['Could not verify'])
-
-    def test_a_run_inside_a_wrapper_is_a_run(self) -> None:
-        for command in ("bash -c 'cd /work/copy && pytest t.py'", 'env CI=1 npx vitest run t.test.ts', 'timeout 30 node t.js'):
+    def test_a_command_and_its_output_do_not_refute_whatever_ran(self) -> None:
+        # The 0.19.0 form, and commands its parser counted as runs, from the tests graders kept against it.
+        for command in ('python3 -c "import a; a.f()"', 'pytest tests/t.py', 'pnpm --filter api test',
+                        "bash -lc 'pytest t.py'", './scripts/check.sh', 'cd /work/copy && npx vitest run t.test.ts',
+                        'docker compose -f x.yml run app pytest', 'grep -n guard src/a.py'):
             with self.subTest(command=command):
                 block = self.block(report(f'S1 refuted: P2, ran it.\n  Command: `{command}`\n  Output: `1 passed`\n'))
-                self.assertEqual(block['Could not verify'], 'none')
+                self.assertIn('refuted without a proof test', block['Could not verify'])
+        block = self.block(report('S1 refuted: P2, a second writer. Command: `pytest tests/t.py` Output: 3 passed\n'))
+        self.assertIn('refuted without a proof test', block['Could not verify'])
 
-    def test_a_run_chained_after_a_read_is_a_run(self) -> None:
-        block = self.block(report('S1 refuted: P2, ran it.\n  Command: `cd /work/copy && grep -c x a.py && pytest t.py`\n'
-                                  '  Output: `1 passed`\n'))
-        self.assertEqual(block['Could not verify'], 'none')
+    def test_a_proof_test_line_a_run_printed_inside_a_fence_does_not_refute(self) -> None:
+        # S2's run printed S1's line: a fence holds what a run printed, so it names no proof test of S2's.
+        self.meta(suspects={'grade': 2})
+        self.keep()
+        for opening in ('  Output:\n  ```\n', '  Output: ```\n'):
+            with self.subTest(opening=opening):
+                merged = self.merged(report('S1 refuted: P2, the second writer waits.\n  Proof test: proofs/refuted/s1.py\n'
+                                            f'S2 refuted: P2, the cache holds.\n{opening}'
+                                            '  Proof test: proofs/refuted/s1.py\n  ```\n'))
+                self.assertIn('S2 refuted without a proof test', printed(merged)['Could not verify'])
+                self.assertNotIn('S1', printed(merged)['Could not verify'])
 
-    def test_an_unranked_refutation_with_no_run_blocks(self) -> None:
+    def test_a_proof_test_named_inside_the_first_line_does_not_refute(self) -> None:
+        self.keep()
+        block = self.block(report('S1 refuted: P2, see Proof test: proofs/refuted/s1.py\n'))
+        self.assertIn('refuted without a proof test', block['Could not verify'])
+
+    def test_an_unranked_refutation_with_no_proof_test_blocks(self) -> None:
         block = self.block(report('S1 refuted: no input I could construct breaks it. Not run as a test.\n'))
         self.assertEqual(floor(block), '3/5')
 
-    def test_a_p3_refutation_with_no_run_leaves_the_score(self) -> None:
-        merged = self.merged(report('S1 refuted: P3, a message only.\n'))
-        self.assertIn('refuted without a run', printed(merged)['Could not verify'])
+    def test_a_p3_refutation_needs_no_proof_test_and_leaves_the_score(self) -> None:
+        merged = self.merged(report('S1 refuted: P3, a P3 because only the message reads wrong.\n'))
+        self.assertIn('refuted without a proof test', printed(merged)['Could not verify'])
         self.assertIn('(P3, does not block)', merged)
+        self.assertEqual(floor(printed(merged)), '4/5')
 
     def test_a_suspect_not_verified_at_p3_leaves_the_score(self) -> None:
         block = self.block(report('S1 could not verify: P3, a nit whose run would cost a fixture.\n'))
         self.assertEqual(floor(block), '4/5')
         self.assertIn('S1', block['Could not verify'])
+
+    def test_a_p3_suspect_whose_ranking_rule_names_a_p2_still_leaves_the_score(self) -> None:
+        # Every suspect line states the rule behind its rank, and a P3's rule often says why it is not a P2.
+        for verdict in ('could not verify', 'refuted'):
+            with self.subTest(verdict=verdict):
+                merged = self.merged(report(f'S1 {verdict}: P3 (not a P2: the run fails the same way and only the '
+                                            'message reads wrong), the traceback.\n'))
+                self.assertEqual(floor(printed(merged)), '4/5')
+                self.assertIn('(P3, does not block)', merged)
 
     def test_a_suspect_not_verified_at_p2_blocks(self) -> None:
         block = self.block(report('S1 could not verify: P2 L1, the copy cannot start the database.\n'))
@@ -249,7 +298,7 @@ class MergeTest(unittest.TestCase):
             {'mode': 'subagent', 'head': HEAD, 'lenses': lenses, 'groups': {'grade': lenses}, 'suspects': {'grade': 4}}))
         merged = self.merged((FIXTURES / 'refuted-by-argument.md').read_text())
         block = printed(merged)
-        self.assertRegex(block['Could not verify'], r'S2 .*refuted without a run.*exchange of an exchange')
+        self.assertRegex(block['Could not verify'], r'S2 .*refuted without a proof test.*exchange of an exchange')
         self.assertNotRegex(merged, r'(?m)^  .*S[134]\b.*(ask|names no finding)')
         self.assertTrue(block['Score'].startswith('3/5'))
 
@@ -265,18 +314,31 @@ class ContractTest(unittest.TestCase):
 
     def test_the_report_template_carries_each_verdict_the_merge_reads(self) -> None:
         template = re.search(r'(?s)```\n(Score:.*?)```', self.section(AGENT, 'Report')).group(1)
-        for line in ('Suspects: ', 'S<n> proven: ', 'S<n> refuted: ', 'Command: ', 'Output: ', 'S<n> could not verify: '):
+        for line in ('Suspects: ', 'S<n> proven: ', 'S<n> refuted: ', 'Proof test: ', 'S<n> could not verify: '):
             with self.subTest(line=line):
                 self.assertIn(line, template)
+        suspects = template[template.index('\nSuspects: '):]
+        self.assertNotIn('Command:', suspects)
+        self.assertRegex(suspects, r'S<n> refuted: .*\n +Proof test: .*refuted/')
+        for line in re.findall(r'(?m)^S<n> .*$', suspects):
+            with self.subTest(line=line):
+                self.assertIn('ranking rule', line)
         read = grade_block.read_report('Suspects:\nS1 proven: P2 L1 a.py:3\n')
         self.assertEqual(read['suspects'][0]['verdict'], 'proven')
 
     def test_the_rule_for_a_graders_own_suspicion_is_in_its_work(self) -> None:
         self.assertIn('never argued away', self.section(AGENT, 'Work'))
 
+    def test_the_work_keeps_a_refuting_run_as_a_proof_test_and_ranks_before_settling(self) -> None:
+        work = self.section(AGENT, 'Work')
+        for phrase in ('`refuted/`', 'Proof test:', 'ranking rule', 'rank it before'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, work)
+        self.assertNotIn('spend no proof run on a nit', work)
+
     def test_section_5_says_what_the_coordinator_does_with_each_kind(self) -> None:
         scoring = self.section(SCORING, '5. Score it')
-        for phrase in ('`Suspects:`', 'refuted without a run', 'no line', 're-rank'):
+        for phrase in ('`Suspects:`', 'refuted without a proof test', 'no line', 're-rank'):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, scoring)
 

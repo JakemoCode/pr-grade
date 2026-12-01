@@ -190,6 +190,18 @@ class MergeTest(unittest.TestCase):
         block = self.block(report('S1 refuted: P2, a second writer. Command: `pytest tests/t.py` Output: 3 passed\n'))
         self.assertIn('refuted without a proof test', block['Could not verify'])
 
+    def test_a_proof_test_line_a_run_printed_inside_a_fence_does_not_refute(self) -> None:
+        # S2's run printed S1's line: a fence holds what a run printed, so it names no proof test of S2's.
+        self.meta(suspects={'grade': 2})
+        self.keep()
+        for opening in ('  Output:\n  ```\n', '  Output: ```\n'):
+            with self.subTest(opening=opening):
+                merged = self.merged(report('S1 refuted: P2, the second writer waits.\n  Proof test: proofs/refuted/s1.py\n'
+                                            f'S2 refuted: P2, the cache holds.\n{opening}'
+                                            '  Proof test: proofs/refuted/s1.py\n  ```\n'))
+                self.assertIn('S2 refuted without a proof test', printed(merged)['Could not verify'])
+                self.assertNotIn('S1', printed(merged)['Could not verify'])
+
     def test_a_proof_test_named_inside_the_first_line_does_not_refute(self) -> None:
         self.keep()
         block = self.block(report('S1 refuted: P2, see Proof test: proofs/refuted/s1.py\n'))

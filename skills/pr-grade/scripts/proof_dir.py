@@ -12,6 +12,7 @@ and resolved, for the dispatch to carry as printed, and ends with the `remove` c
 every grader has reported. Copies go under the temp directory, or under TMPDIR when it is set. Beside
 each copy is a `proofs` directory for the tests that proved the grader's findings; `remove` refuses
 while one is still there, since the repair starts from it, unless `--drop-proofs` says to delete them.
+A test under `proofs/refuted/` refuted a suspect and lives only for the grade, so `remove` deletes it.
 The first read's root is the exception: nothing keeps a proof the scan writes, so `remove` drops it whatever
 its `proofs` directory holds. Given several roots, as the prep's `remove:` line gives the graders' and the first read's, it removes each one it
 can and exits non-zero naming the ones it refused.
@@ -198,8 +199,8 @@ def sweep(parent: Path, repo: Path, now: float) -> None:
 
 def make(repo: Path, sha: str, names: list[str], config: dict, parent: Path, since: str | None = None,
          keeps_proofs: bool = True) -> list[str]:
-    """One copy, one scratch directory, and one empty `proofs` directory per name under a new root in
-    `parent`; returns the lines to print. A failure removes the root before it propagates. With `keeps_proofs`
+    """One copy, one scratch directory, and one `proofs` directory holding an empty `refuted` directory per name
+    under a new root in `parent`; returns the lines to print. A failure removes the root before it propagates. With `keeps_proofs`
     false, as for the first read's root, the marker's third line says SCRATCH, and `remove` keeps nothing."""
     if not all(NAME.fullmatch(n) for n in names) or len(set(names)) != len(names):
         sys.exit(f"copy names must be distinct, made of letters, digits, '-' and '_': {' '.join(names)}")
@@ -216,7 +217,7 @@ def make(repo: Path, sha: str, names: list[str], config: dict, parent: Path, sin
         for name in names:
             copy, scratch, proofs = root / name / 'repo', root / name / 'scratch', root / name / 'proofs'
             scratch.mkdir(parents=True)
-            proofs.mkdir()
+            (proofs / 'refuted').mkdir(parents=True)
             git(root, 'clone', '--quiet', '--no-checkout', str(common), str(copy))
             git(copy, '-c', f'core.hooksPath={os.devnull}', '-c', 'advice.detachedHead=false', 'checkout',
                 '--quiet', '--detach', sha, env=env)
@@ -257,7 +258,8 @@ def _made_here(root: Path, line: tuple[Path, ...]) -> bool:
 def remove(root: Path, drop_proofs: bool = False, line: tuple[Path, ...] = ()) -> str:
     """Deletes a root `make` printed. A link inside it is unlinked, never followed. A proof test a grader
     kept under `<name>/proofs/` is the repair's starting point, so the root stays until each one is moved
-    out, unless `drop_proofs` says to delete them. A root marked scratch keeps none, so it goes whatever
+    out, unless `drop_proofs` says to delete them. One under `<name>/proofs/refuted/` refuted a suspect, and nothing
+    moves it, so it never holds the root. A root marked scratch keeps none, so it goes whatever
     is under its `proofs/`. A root that no longer exists was removed already when
     `_made_here` says `make` printed it, given the other roots on its `line`: a second run of a remove: line that
     refused one root finds the others gone. Any other missing path is refused, so a typo never reads as cleaned up."""
@@ -265,7 +267,8 @@ def remove(root: Path, drop_proofs: bool = False, line: tuple[Path, ...] = ()) -
         return f'already removed: {root}'
     if root.is_symlink() or not (root / MARKER).is_file():
         sys.exit(f'{root} holds no {MARKER}, so it is not a proof root; nothing was removed')
-    kept = sorted(path for path in root.glob('*/proofs/**/*') if path.is_file() and not path.is_symlink())
+    kept = sorted(path for path in root.glob('*/proofs/**/*') if path.is_file() and not path.is_symlink()
+                  and path.relative_to(root).parts[2:3] != ('refuted',))
     # Nothing in the grade flow moves a test out of a scratch root, so refusing it would only strand it.
     scratch = (root / MARKER).read_text().split('\n')[2:3] == [SCRATCH]
     if kept and not drop_proofs and not scratch:

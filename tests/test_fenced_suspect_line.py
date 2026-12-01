@@ -26,7 +26,7 @@ class FencedSuspectLine(unittest.TestCase):
     def test_a_printed_suspect_line_is_not_a_suspect(self) -> None:
         found = grade_block.read_report(REPORT)
         self.assertEqual([s['id'] for s in found['suspects']], ['S1'])
-        self.assertTrue(found['suspects'][0]['runs'][0]['output'])
+        self.assertIn('Output: ok', found['suspects'][0]['item'])
 
     def test_a_handed_suspect_the_grader_never_answered_stays_unread(self) -> None:
         found = grade_block.read_report(REPORT)

@@ -753,6 +753,7 @@ def main() -> None:
                      f"- Your proof copy: {fields[f'copy {name}']} (a clone of the head commit, yours alone; not the repository)",
                      f"- Your scratch directory: {fields[f'scratch {name}']}",
                      f"- Your proofs directory, for each proof test you keep: {fields[f'proofs {name}']}",
+                     f"- Your refuted directory, for each test that refutes a suspect: {Path(fields[f'proofs {name}']) / 'refuted'}",
                      # Claude Code refuses a subagent's Write to a file named report*.md, summary*.md, and the like.
                      f'- Write your report to: {proof_root / name / "grade.md"}']
             if 'L7' in ids:

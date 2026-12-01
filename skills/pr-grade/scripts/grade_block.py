@@ -46,8 +46,9 @@ proof test with no repository path, a handed suspect with no line, or a proven s
 
 `grade.json` may hold `suspects`, each group's count of suspects its prompt file numbered `S1` to `S<n>` under
 `Suspects from a first read:`. The merge reads each grader's `Suspects:` lines: a `could not verify` line is an open
-claim at its rank, and a `refuted` line is one too, as refuted without a run, unless a command in it gives the code an
-input and its output follows. A group with no `suspects` count and no `Suspects:` field merges as it did before.
+claim at its rank, and a `refuted` line is one too, as refuted without a proof test, unless a `Proof test:` line under
+it names a file that is there, under that grader's `proofs/refuted/`. The merge checks the file is there and never runs
+it. A group with no `suspects` count and no `Suspects:` field merges as it did before.
 """
 from __future__ import annotations
 
@@ -125,22 +126,7 @@ SKIPPED = 'not applicable: skipped by grade_prep.py --skip'
 # A line of the `Suspects:` field: `S3 proven: ...`, `S3 - Proven, ...`, `S3. could not verify ...`.
 SUSPECT = re.compile(r'^S(\d+)\b[ \t]*[.:)-]?[ \t]*(.*)$')
 VERDICT = re.compile(r'^(proven|refuted|could not verify)\b[ \t]*[:,.-]?[ \t]*(.*)$', re.I)
-COMMAND = re.compile(r'\bCommand:[ \t]*(.*?)(?=[ \t]+Output:|$)', re.M)
-OUTPUT = re.compile(r'\bOutput:[ \t]*(.*)', re.S)
 FILE_LINE = re.compile(r'([^\s`(]+?):(\d+)')
-# Programs that execute code. A refutation is a run only when one of its commands starts one of these, or a script in
-# the repository: a grep that shows a guard exists is an argument, and the defect PR 1435 lost was refuted that way.
-# A runner missing here fails closed, to the coordinator's list; a reader missing from a list of readers would not.
-RUNNER = re.compile(r'(python|pypy)[\d.]*|node|npx|npm|pnpm|yarn|bun|deno|tsx|ts-node|pytest|py\.test|vitest|jest|'
-                    r'mocha|go|cargo|rustc|make|ruby|rake|rspec|perl|php|phpunit|java|mvn|gradle|dotnet|uv|uvx|poetry|'
-                    r'pipenv|tox|nox|swift|gcc|cc|clang|sqlite3|psql|docker')
-SEPARATORS = {'&&', '||', '|', ';', '&', '(', ')', ';;', '|&'}
-# Commands that start the program after their own words, and the options among those words that take a value.
-WRAPPERS = {'env', 'xargs', 'timeout', 'nice', 'command', 'time', 'sudo', 'nohup', 'exec'}
-WRAPPER_VALUES = {'-u', '-C', '-S', '-s', '-k', '-n', '-I', '-L', '-P', '-d', '-E', '-a', '-g', '--unset', '--chdir',
-                  '--signal', '--kill-after'}
-DURATION = re.compile(r'\d+(\.\d+)?[smhd]?')
-SHELLS = {'sh', 'bash', 'zsh', 'dash'}
 
 
 def without_code(markdown: str) -> str:
@@ -294,57 +280,6 @@ def _inside(path: str, roots: tuple[str, ...]) -> str:
     return path
 
 
-def _program(words: list[str]) -> list[str]:
-    """`words` from the program they start: past `NAME=value` words, and past each wrapper with its options, the
-    values those options take, and a duration, so `env -u HOME grep` and `timeout -s KILL 5 cat` start at the read."""
-    i = 0
-    while i < len(words):
-        if re.match(r'^[A-Za-z_][A-Za-z0-9_]*=', words[i]):
-            i += 1
-        elif os.path.basename(words[i]) in WRAPPERS:
-            i += 1
-            while i < len(words) and (words[i].startswith('-') or '=' in words[i] or DURATION.fullmatch(words[i])):
-                i += 2 if words[i] in WRAPPER_VALUES else 1
-        else:
-            break
-    return words[i:]
-
-
-def is_run(command: str) -> bool:
-    """Whether `command` gives the code an input: some command in it, split at `&&`, `|`, `;` and the like, starts a
-    program RUNNER names or a script by a path inside the repository (relative, such as `./scripts/check.sh`). A
-    shell's `-c` text, in any flag holding `c` such as `-lc`, is judged the same way. Anything else, a search, a read,
-    or prose, is not a run, so a runner this does not know fails closed."""
-    try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        tokens = list(lexer)
-    except ValueError:
-        tokens = re.sub(r'(&&|\|\||[|;&()])', r' \1 ', command).split()
-    segments, segment = [], []
-    for token in tokens + [';']:
-        if token in SEPARATORS:
-            segments.append(segment)
-            segment = []
-        else:
-            segment.append(token)
-    for words in segments:
-        words = _program([word for word in words if word.strip()])
-        if not words:
-            continue
-        program, name = words[0], os.path.basename(words[0])
-        if name in SHELLS:
-            flag = next((i for i, word in enumerate(words[1:], 1) if re.fullmatch(r'-[A-Za-z]*c[A-Za-z]*', word)), None)
-            if flag is not None:
-                if flag + 1 < len(words) and is_run(words[flag + 1]):
-                    return True
-            elif any(not word.startswith('-') for word in words[1:]):
-                return True
-        elif RUNNER.fullmatch(name) or ('/' in program and not program.startswith(('/', '~'))):
-            return True
-    return False
-
-
 def fence_after(line: str, fence: str | None, output: bool = False) -> str | None:
     """The fence still open after the stripped `line`, given `fence`, the one open before it. A fence opens at a line's
     start, or with `output` after `Output:` on the line too, and closes only at a line that holds a run of its marker
@@ -358,22 +293,10 @@ def fence_after(line: str, fence: str | None, output: bool = False) -> str | Non
     return opens[1]
 
 
-def _unfenced(item: str) -> str:
-    """`item` with every line inside a fence, its closer included, blanked to spaces, so that a `Command:` or `Output:`
-    a run printed is never read as one and every offset stays where it was. A fence opens as `read_report` opens a
-    suspect's, after `Output:` on its line too."""
-    lines, fence = [], None
-    for line in item.split('\n'):
-        lines.append(' ' * len(line) if fence else line)
-        fence = fence_after(line.strip(), fence, output=True)
-    return '\n'.join(lines)
-
-
 def _suspects(items: list[str]) -> list[dict]:
     """The `Suspects:` field's items as `id`, `number`, `verdict` (`proven`, `refuted`, `could not verify`, or None
     for a line naming none of them), `rank` (the first `P<n>` on the line, or None), `text` (the words after the
-    verdict on the item's first line), `runs` (each `Command:` in it, in order, as `command` and its own `output`: the
-    text after an `Output:` before the next `Command:`, or else the lines between the two; None when there is none),
+    verdict on the item's first line), `proofs` (the file each `Proof test:` line below the first names, in order),
     and `item`, the whole of it."""
     read = []
     for item in items:
@@ -382,26 +305,12 @@ def _suspects(items: list[str]) -> list[dict]:
         if not head:
             continue
         verdict = VERDICT.match(head[2])
-        # Commands and Output: labels are found in the unfenced text, and what they hold is read from the item itself.
-        unfenced = _unfenced(item)
-        found = list(COMMAND.finditer(unfenced))
-        runs = []
-        for command, after in zip(found, found[1:] + [None]):
-            start, end = command.end(), after.start() if after else len(item)
-            said = OUTPUT.search(unfenced, start, end)
-            # A fence's opening and closing lines are not output, and every line between them is, as in read_report.
-            kept, fence = [], None
-            for line in item[said.start(1) if said else start:end].splitlines():
-                then = fence_after(line.strip(), fence)
-                if line.strip() and bool(fence) == bool(then):
-                    kept.append(line)
-                fence = then
-            output = '\n'.join(kept).strip() or None
-            runs.append({'command': command[1].strip().strip('`').strip(), 'output': output})
+        proofs = [kept[1] or kept[2] for kept in map(PROOF_TEST.match, rest.split('\n')) if kept]
         rank = RANK.search(first)
         read.append({'id': f'S{int(head[1])}', 'number': int(head[1]),
                      'verdict': verdict[1].lower() if verdict else None, 'rank': rank[0] if rank else None,
-                     'text': (verdict[2] if verdict else head[2]).strip(), 'runs': runs, 'item': item})
+                     'text': (verdict[2] if verdict else head[2]).strip(),
+                     'proofs': [file.rstrip('.') for file in proofs], 'item': item})
     return read
 
 
@@ -621,13 +530,14 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
             if found['rank'] != 'P3':
                 for lens in found['lenses'] or held:
                     status[lens] = f"{found['rank']} at {found['where']}"
-        claims = [claim for claim in fields.get('Could not verify', []) if claim.lower().rstrip('.') != 'none']
+        # A claim with no rank is counted as one that would block, and says so.
+        claims = [(claim, blocks(claim)) for claim in fields.get('Could not verify', [])
+                  if claim.lower().rstrip('.') != 'none']
         handed = int((meta.get('suspects') or {}).get(group, 0))
         if handed or report['suspects']:
-            claims += settle_suspects(group, handed, report, roots, suspect_lines, unread_suspects, no_finding)
-        for claim in claims:
-            # A claim with no rank is counted as one that would block, and says so.
-            blocking = blocks(claim)
+            claims += settle_suspects(group, handed, report, roots, suspect_lines, unread_suspects, no_finding,
+                                      proofs=proof_root / group / 'proofs')
+        for claim, blocking in claims:
             open_claims.append((group, claim, blocking))
             for lens in LENS_ID.findall(claim) if blocking else []:
                 # An open claim outranks a clearance, even another grader's; only a proof outranks it.
@@ -735,31 +645,53 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
     return '\n'.join(out)
 
 
+def _refuting(named: list[str], proofs: Path | None) -> Path | None:
+    """The first file in `named` that is a file under `proofs`' `refuted/` directory, resolved, or None. A relative
+    name is tried from the grader's directory, from `proofs`, and from `refuted/`, and every spelling is resolved
+    before it is compared, so a `..` or a link that leads out of `refuted/` names nothing there."""
+    if proofs is None:
+        return None
+    refuted = (proofs / 'refuted').resolve()
+    for file in named:
+        path = Path(file)
+        for tried in [path] if path.is_absolute() else [proofs.parent / path, proofs / path, refuted / path]:
+            real = tried.resolve()
+            if real.is_relative_to(refuted) and real.is_file():
+                return real
+    return None
+
+
 def settle_suspects(group: str, handed: int, report: dict, roots: tuple[str, ...], lines: list[str],
-                    unread: list[str], no_finding: list[str]) -> list[str]:
-    """The open claims one group's `Suspects:` lines add, with a line each printed to `lines`. A `could not verify`
-    line is a claim at its rank. A `refuted` line is one too, as refuted without a run, unless it carries a `Command:`
-    that `is_run` and its output. A `proven` line must name a finding of its report at the finding's file:line, and
-    one ranked P3 prints its reason, for the coordinator to re-rank. Each handed suspect with no line the merge reads
-    goes on `unread`, and a proven one naming no finding on `no_finding`, so the block's Score stays a floor."""
+                    unread: list[str], no_finding: list[str], *, proofs: Path | None = None) -> list[tuple[str, bool]]:
+    """The open claims one group's `Suspects:` lines add, each with whether it blocks, and a line each printed to
+    `lines`. A `could not verify` line is a claim at its rank, the first `P<n>` on the line: the ranking rule written
+    after it may name another rank, and one with none blocks. A `refuted` line is one too, as refuted without a proof test, unless a `Proof test:`
+    line under it names a file that is there under `proofs`' `refuted/`, the group's own; the file is never run. A
+    `proven` line must name a finding of its report at the finding's file:line, and one ranked P3 prints its reason,
+    for the coordinator to re-rank. Each handed suspect with no line the merge reads goes on `unread`, and a proven
+    one naming no finding on `no_finding`, so the block's Score stays a floor."""
     claims, read, unverdicted = [], set(), set()
     for suspect in report['suspects']:
         sid, verdict, text = suspect['id'], suspect['verdict'], suspect['text']
+        blocking = suspect['rank'] != 'P3'
         if verdict is None:
             lines.append(f'  {group} {sid} names no verdict: {text}')
             unverdicted.add(suspect['number'])
             continue
         read.add(suspect['number'])
         if verdict == 'could not verify':
-            claims.append(f'{sid} could not verify: {text}')
+            claims.append((f'{sid} could not verify: {text}', blocking))
             lines.append(f'  {group} {sid} could not verify, ' + (suspect['rank'] or 'no rank') + ': see could not verify')
         elif verdict == 'refuted':
-            ran = next((run['command'] for run in suspect['runs'] if run['output'] and is_run(run['command'])), None)
-            if ran:
-                lines.append(f'  {group} {sid} refuted by a run: {ran}')
+            kept = _refuting(suspect['proofs'], proofs)
+            if kept:
+                lines.append(f"  {group} {sid} refuted, {suspect['rank'] or 'no rank'}, by proof test: {kept}")
             else:
-                claims.append(f'{sid} refuted without a run: {text}')
-                lines.append(f'  {group} {sid} refuted without a run: moved to could not verify')
+                claims.append((f'{sid} refuted without a proof test: {text}', blocking))
+                named = f", names {', '.join(suspect['proofs'])}" if suspect['proofs'] else ''
+                where = (proofs / 'refuted') if proofs else 'its refuted directory'
+                lines.append(f'  {group} {sid} refuted without a proof test under {where}{named}: '
+                             'moved to could not verify')
         else:
             cited = [(_inside(file[2:] if file.startswith('./') else file, roots), int(line))
                      for file, line in FILE_LINE.findall(suspect['item'].partition('\n')[0])]

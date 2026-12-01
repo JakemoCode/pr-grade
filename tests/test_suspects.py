@@ -210,6 +210,15 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(floor(block), '4/5')
         self.assertIn('S1', block['Could not verify'])
 
+    def test_a_p3_suspect_whose_ranking_rule_names_a_p2_still_leaves_the_score(self) -> None:
+        # Every suspect line states the rule behind its rank, and a P3's rule often says why it is not a P2.
+        for verdict in ('could not verify', 'refuted'):
+            with self.subTest(verdict=verdict):
+                merged = self.merged(report(f'S1 {verdict}: P3 (not a P2: the run fails the same way and only the '
+                                            'message reads wrong), the traceback.\n'))
+                self.assertEqual(floor(printed(merged)), '4/5')
+                self.assertIn('(P3, does not block)', merged)
+
     def test_a_suspect_not_verified_at_p2_blocks(self) -> None:
         block = self.block(report('S1 could not verify: P2 L1, the copy cannot start the database.\n'))
         self.assertEqual(floor(block), '3/5')

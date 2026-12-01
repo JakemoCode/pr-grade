@@ -209,13 +209,28 @@ class RemoveTest(Fixture):
         self.assertFalse(root.exists())
         self.assertTrue(self.installed())
 
-    def test_each_name_gets_an_empty_proofs_directory_beside_its_report(self) -> None:
+    def test_each_name_gets_a_proofs_directory_holding_only_an_empty_refuted_directory(self) -> None:
         out = self.make('timing', 'reach')
         for name in ('timing', 'reach'):
             with self.subTest(name=name):
                 proofs = Path(out[f'proofs {name}'])
                 self.assertEqual(proofs, Path(out['root']) / name / 'proofs')
-                self.assertEqual(list(proofs.iterdir()), [])
+                self.assertEqual(list(proofs.iterdir()), [proofs / 'refuted'])
+                self.assertEqual(list((proofs / 'refuted').iterdir()), [])
+
+    def test_remove_deletes_a_refutation_test_and_refuses_only_for_a_findings(self) -> None:
+        out = self.make('reach')
+        proofs = Path(out['proofs reach'])
+        (proofs / 'refuted' / 's1_second_writer.py').write_text('test\n')
+        kept = proofs / 'stale_row.test.js'
+        kept.write_text('test\n')
+        with self.assertRaises(SystemExit) as refused:
+            proof_dir.remove(Path(out['root']))
+        self.assertIn(str(kept), str(refused.exception))
+        self.assertNotIn('s1_second_writer', str(refused.exception))
+        kept.unlink()
+        proof_dir.remove(Path(out['root']))
+        self.assertFalse(Path(out['root']).exists())
 
     def test_remove_refuses_while_a_kept_proof_test_is_still_there(self) -> None:
         out = self.make('reach')

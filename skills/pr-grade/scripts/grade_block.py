@@ -293,24 +293,23 @@ def fence_after(line: str, fence: str | None, output: bool = False) -> str | Non
     return opens[1]
 
 
-def _suspects(items: list[str]) -> list[dict]:
+def _suspects(items: list[str], proofs: dict[int, list[str]] | None = None) -> list[dict]:
     """The `Suspects:` field's items as `id`, `number`, `verdict` (`proven`, `refuted`, `could not verify`, or None
     for a line naming none of them), `rank` (the first `P<n>` on the line, or None), `text` (the words after the
-    verdict on the item's first line), `proofs` (the file each `Proof test:` line below the first names, in order),
-    and `item`, the whole of it."""
+    verdict on the item's first line), `proofs` (the files `read_report` found named on the item's `Proof test:`
+    lines outside its fences, from `proofs` by the item's index), and `item`, the whole of it."""
     read = []
-    for item in items:
-        first, _, rest = item.partition('\n')
+    for index, item in enumerate(items):
+        first = item.partition('\n')[0]
         head = SUSPECT.match(first)
         if not head:
             continue
         verdict = VERDICT.match(head[2])
-        proofs = [kept[1] or kept[2] for kept in map(PROOF_TEST.match, rest.split('\n')) if kept]
         rank = RANK.search(first)
         read.append({'id': f'S{int(head[1])}', 'number': int(head[1]),
                      'verdict': verdict[1].lower() if verdict else None, 'rank': rank[0] if rank else None,
                      'text': (verdict[2] if verdict else head[2]).strip(),
-                     'proofs': [file.rstrip('.') for file in proofs], 'item': item})
+                     'proofs': (proofs or {}).get(index, []), 'item': item})
     return read
 
 
@@ -330,6 +329,9 @@ def read_report(text: str, roots: tuple[str, ...] = ()) -> dict:
     field, or a finding; `suspects` is those items as `_suspects` reads them, empty for a report without the field."""
     fields: dict[str, list[str]] = {}
     findings, current, indent, last_finding, finding_depth, fence = [], None, None, None, 0, None
+    # Each suspect's `Proof test:` files by its index under `Suspects:`, read only outside its fences: a run's printed
+    # line names no proof test of the suspect's.
+    suspect_proofs: dict[int, list[str]] = {}
     for raw in text.splitlines():
         line = raw.strip()
         depth = len(raw) - len(raw.lstrip())
@@ -375,8 +377,12 @@ def read_report(text: str, roots: tuple[str, ...] = ()) -> dict:
             fields.setdefault(current, []).extend([inline] if inline else [])
             indent = depth if inline else None
         elif joins_suspect:
-            # A suspect runs on to the next `S<n>` line or field, its `Command:` and `Output:` lines included.
+            # A suspect runs on to the next `S<n>` line or field, its `Proof test:`, `Command:` and `Output:` lines
+            # included.
             fields[current][-1] += '\n' + line
+            if PROOF_TEST.match(line):
+                kept = PROOF_TEST.match(line)
+                suspect_proofs.setdefault(len(fields[current]) - 1, []).append((kept[1] or kept[2]).rstrip('.'))
         elif in_body and line:
             last_finding['body'].append(body_line)
         elif (current and line and fields[current] and indent is not None and depth > indent
@@ -389,7 +395,8 @@ def read_report(text: str, roots: tuple[str, ...] = ()) -> dict:
             # A suspect's own line, or one written on the field's line, may open its output's fence after `Output:`,
             # as `_suspects` reads it.
             fence = fence_after(line, None, output=True)
-    return {'fields': fields, 'findings': findings, 'suspects': _suspects(fields.get('Suspects', []))}
+    return {'fields': fields, 'findings': findings,
+            'suspects': _suspects(fields.get('Suspects', []), suspect_proofs)}
 
 
 def _functions(repo: Path, head: str, paths: list[str]) -> dict[str, list[dict]]:

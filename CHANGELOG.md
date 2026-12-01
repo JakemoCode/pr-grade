@@ -20,6 +20,12 @@ A refutation in the 0.19.0 form, a `Command:` and its `Output:`, now lands under
 - `skills/pr-grade/scripts/grade_block.py`: changed `settle_suspects` to return each claim with whether it blocks, read from the suspect's rank, the first `P<n>` on its line, so a P3 whose stated ranking rule names a P2 leaves the score.
   - **Before:** the merge read any P1 or P2 in a suspect claim's text as blocking, which every P3 line explaining why it is not a P2 would have tripped.
   - **Seen on:** this release's rule that every suspect line states its rank and the rule behind it.
+- `skills/pr-grade/scripts/grade_block.py`: fixed `_opens_item` with a rule that an `S<n>` line under `Suspects:` starts a suspect at any depth, so the `Proof test:` lines below a deeper-indented suspect are its own.
+  - **Before:** an `S2` line indented past `S1` folded into `S1`, and a `Proof test:` under it closed `S1`.
+  - **Seen on:** this release's round 1, P3 L9.
+- `skills/pr-grade/scripts/grade_block.py`: changed the merge to list a finding's proof test kept under a grader's `refuted/` apart from the others, under a heading saying the `remove:` line deletes it without refusing, so the coordinator is not told a refusal will hold it.
+  - **Before:** such a test was listed under "which refuses while one is still here", and the remove deleted it.
+  - **Seen on:** this release's round 1, P3 L6.
 - `skills/pr-grade/scripts/proof_dir.py`: changed `make` to create an empty `refuted` directory in each `proofs` directory, and `remove` to delete what is under it without the kept-proof refusal, so a test that refuted a suspect lives for the grade and never enters the repository.
   - **Before:** any file under `proofs/` made `remove` refuse until it was moved or `--drop-proofs` deleted every kept test.
   - **Seen on:** issue #84's design comment.
@@ -28,7 +34,10 @@ A refutation in the 0.19.0 form, a `Command:` and its `Output:`, now lands under
   - **Seen on:** issue #84's design comment.
 - `agents/grade.md`: changed the suspect rules so a grader ranks each suspect by section 5's ranking rule before it decides how to settle it, keeps the run it makes to refute one as a passing test in its refuted directory named on a `Proof test:` line, and writes the rank and the rule behind it on every suspect line, P2 and P3 alike, to make a rank lowered to skip a test and a rank raised to look careful the same visible error.
   - **Before:** a refutation was a `Command:` and `Output:` pair, and the rule for a P3 ("spend no proof run on a nit to keep a grade clean") named only what ranking down saved.
-  - **Seen on:** issue #84's design comment.
+  - **Seen on:** issue #84's design comment. This release's round 1 found the grader's own dropped suspicion, its inputs and its no-copy `remove:` rule still described the old way, two P3 L6.
+- `skills/pr-grade/SKILL.md`: changed section 2's list of a grader's own block to name its refuted directory.
+  - **Before:** the list stopped at the proofs directory.
+  - **Seen on:** this release's round 1, P3 L6.
 - `skills/pr-grade/scoring.md`: changed section 5's suspects rule to the proof-file check, and to take an unproven suspect's P3 as the grader ranked it, with its stated rule as the record and no re-rank grade by grade.
   - **Before:** section 5 closed a suspect on a `Command:` that ran code with its `Output:`.
   - **Seen on:** issue #84's design comment.

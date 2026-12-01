@@ -21,6 +21,23 @@ pr-grade: a Claude Code plugin that grades a change through fourteen lenses befo
   Never start work from the clone's `main` or from an `origin/main` you did not just fetch. `.claude/worktrees/` is gitignored.
 - A review or grade runs against the worktree, never the clone. A `--fix` pass pointed at the clone edits `main`.
 - When `git status` in the clone shows a modified file you did not expect, stop and ask whose it is before touching it. On 2026-11-05 a session branched inside the clone while another session's README edit sat there uncommitted, and a review's `--fix` then landed a second stray edit on `main`.
+- When Jake says a PR merged, run these in order without asking: exit the worktree back to the clone, run `git pull --ff-only` in the clone (the only change to its files allowed there), remove the merged worktree and its branch, then cut a new worktree from the fresh `main`. Remove only worktrees this session created. Name another session's worktree under `.claude/worktrees/` and leave it.
+
+## Lens ids
+
+- Number lenses as forgesmith-os's `.claude/pr-grade-lenses.md` does. L1 to L8 use the same ids there and here, and L12 and L13 are unassigned.
+- A new upstream lens takes L17 or later. An id forgesmith-os assigns first is adopted as is.
+- Before adding or renumbering a lens, read that file and check its ids. Keep the `oldStateLens` and `ambientLens` defaults at its choices.
+- When forgesmith-os adds a lens this repo lacks, adopt its text generalized: drop its scripts, paths and thresholds, and keep its incidents as examples.
+
+## Public repo
+
+pr-grade is public and ForgeSmith-OS is private.
+
+- Commit no ForgeSmith-OS review report, grader report, code, transcript or run record here. That covers commits, PR bodies and issues.
+- Make every fixture synthetic: same shape, invented content. A brief for a pr-grade session says so.
+- Name private records only as things to read, and state in the brief's Limits that nothing from them is copied into the repository, a PR body or an issue.
+- Before merging a PR, list its added files and read each fixture. A local, uncommitted check against private records is fine.
 
 ## Releases
 

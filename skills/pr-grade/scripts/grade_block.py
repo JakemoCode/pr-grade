@@ -261,10 +261,11 @@ def blocks(claim: str) -> bool:
 def _opens_item(line: str, field: str, above: str) -> bool:
     """Whether an indented line starts an item of `field` rather than continuing `above`. Only under
     `Could not verify` does a split count against the score, so only there is a possessive lens id prose,
-    and only below a claim that already blocks: joined to a P3, it would stop counting."""
+    and only below a claim that already blocks: joined to a P3, it would stop counting. Under `Suspects:` an `S<n>`
+    line at any depth is a suspect of its own, so the `Proof test:` lines below it are its own."""
     if field == 'Could not verify' and LENS_POSSESSIVE.match(line) and not RANK.search(line) and blocks(above):
         return False
-    return bool(NEW_ITEM.match(line))
+    return bool(NEW_ITEM.match(line)) or (field == 'Suspects' and bool(SUSPECT.match(line)))
 
 
 def _inside(path: str, roots: tuple[str, ...]) -> str:
@@ -380,8 +381,7 @@ def read_report(text: str, roots: tuple[str, ...] = ()) -> dict:
             # A suspect runs on to the next `S<n>` line or field, its `Proof test:`, `Command:` and `Output:` lines
             # included.
             fields[current][-1] += '\n' + line
-            if PROOF_TEST.match(line):
-                kept = PROOF_TEST.match(line)
+            if kept := PROOF_TEST.match(line):
                 suspect_proofs.setdefault(len(fields[current]) - 1, []).append((kept[1] or kept[2]).rstrip('.'))
         elif in_body and line:
             last_finding['body'].append(body_line)
@@ -533,6 +533,8 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                 there = next((path for path in tried if path.is_file()), None)
                 found['proof_test']['path'] = str((there or tried[0]).resolve())
                 found['proof_test']['missing'] = there is None
+                found['proof_test']['refuted'] = (proof_root / group / 'proofs' / 'refuted').resolve() in (
+                    there.resolve().parents if there else ())
             findings.append({**found, 'by': f"{group} {','.join(found['lenses']) or 'no lens named'}"})
             if found['rank'] != 'P3':
                 for lens in found['lenses'] or held:
@@ -593,13 +595,17 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
     if unchecked:
         out.append(f'  anchors: not checked, {unchecked}')
     kept = [f for f in findings if f.get('proof_test') and f['proof_test']['at'] and not f['proof_test']['missing']]
-    if kept:
-        # The paths are grader text on their way to a shell, so each one is quoted.
-        repo = meta.get('repository') or '<repository>'
+    # The paths are grader text on their way to a shell, so each one is quoted.
+    repo = meta.get('repository') or '<repository>'
+    moves = {refuted: [f"  mv {shlex.quote(f['proof_test']['path'])} {shlex.quote(repo + '/' + f['proof_test']['at'])}"
+                       for f in kept if f['proof_test']['refuted'] == refuted] for refuted in (False, True)}
+    if moves[False]:
         out += ['', 'proof tests: move each to its path, see it red, and commit it alone before the remove: line, '
-                'which refuses while one is still here:']
-        out += [f"  mv {shlex.quote(f['proof_test']['path'])} {shlex.quote(repo + '/' + f['proof_test']['at'])}"
-                for f in kept]
+                'which refuses while one is still here:', *moves[False]]
+    if moves[True]:
+        # `remove` deletes what `refuted/` holds without refusing, so nothing holds the root for these.
+        out += ['', "proof tests kept under a grader's refuted/, which the remove: line deletes without refusing: "
+                'move each to its path, see it red, and commit it alone before you run that line:', *moves[True]]
     if suspect_lines:
         handed = ', '.join(f'{group} {n}' for group, n in (meta.get('suspects') or {}).items() if n) or 'none'
         out += ['', f'suspects (handed: {handed}):', *suspect_lines]

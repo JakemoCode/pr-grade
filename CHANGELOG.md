@@ -7,6 +7,32 @@
 
 Each entry says what changed, where, and why. Under it, **Before** is the old behavior and **Seen on** is the grade that exposed it.
 
+## 0.21.0
+
+A refutation in the 0.19.0 form, a `Command:` and its `Output:`, now lands under `Could not verify`. A repository that vendors these scripts vendors 0.21.0 before it updates the installed plugin.
+
+- `skills/pr-grade/scripts/grade_block.py`: changed the `Suspects:` merge to count a `refuted` line only when a `Proof test:` line below it names a file that is there, resolved, under that grader's `proofs/refuted/`, to settle a refutation by a file the coordinator can open and rerun instead of by parsing the command the grader wrote. The merge checks that the file is there and never runs it. Any other refutation, a `Command:` and `Output:` pair included, moves to `Could not verify` as refuted without a proof test, at the rank its line gives.
+  - **Before:** `is_run` judged each `Command:` against tables of runners, wrappers, shells and separators, and every round of patching it moved a case between failing open and failing closed.
+  - **Seen on:** issue #84, where four grade rounds of its parked branch each found a new P2 in that check.
+- `skills/pr-grade/scripts/grade_block.py`: removed `is_run`, `_program`, `_unfenced`, the `RUNNER`, `SEPARATORS`, `WRAPPERS`, `WRAPPER_VALUES`, `DURATION`, `SHELLS`, `COMMAND` and `OUTPUT` patterns, and each read suspect's `runs` key, which `proofs` replaces, to leave `read_report` the one reader of a suspect's fenced output.
+  - **Before:** `_suspects` tracked fences its own way to split each `Command:` from its `Output:`, and its disagreements with `read_report` were rounds 2 to 4 of issue #84's P2s.
+  - **Seen on:** issue #84.
+- `skills/pr-grade/scripts/grade_block.py`: changed `settle_suspects` to return each claim with whether it blocks, read from the suspect's rank, the first `P<n>` on its line, so a P3 whose stated ranking rule names a P2 leaves the score.
+  - **Before:** the merge read any P1 or P2 in a suspect claim's text as blocking, which every P3 line explaining why it is not a P2 would have tripped.
+  - **Seen on:** this release's rule that every suspect line states its rank and the rule behind it.
+- `skills/pr-grade/scripts/proof_dir.py`: changed `make` to create an empty `refuted` directory in each `proofs` directory, and `remove` to delete what is under it without the kept-proof refusal, so a test that refuted a suspect lives for the grade and never enters the repository.
+  - **Before:** any file under `proofs/` made `remove` refuse until it was moved or `--drop-proofs` deleted every kept test.
+  - **Seen on:** issue #84's design comment.
+- `skills/pr-grade/scripts/grade_prep.py`: added a `Your refuted directory` line to each grader's block, naming its `proofs/refuted/` by full path, to give the grader a literal path to write the test to.
+  - **Before:** the block named only the proofs directory.
+  - **Seen on:** issue #84's design comment.
+- `agents/grade.md`: changed the suspect rules so a grader ranks each suspect by section 5's ranking rule before it decides how to settle it, keeps the run it makes to refute one as a passing test in its refuted directory named on a `Proof test:` line, and writes the rank and the rule behind it on every suspect line, P2 and P3 alike, to make a rank lowered to skip a test and a rank raised to look careful the same visible error.
+  - **Before:** a refutation was a `Command:` and `Output:` pair, and the rule for a P3 ("spend no proof run on a nit to keep a grade clean") named only what ranking down saved.
+  - **Seen on:** issue #84's design comment.
+- `skills/pr-grade/scoring.md`: changed section 5's suspects rule to the proof-file check, and to take an unproven suspect's P3 as the grader ranked it, with its stated rule as the record and no re-rank grade by grade.
+  - **Before:** section 5 closed a suspect on a `Command:` that ran code with its `Output:`.
+  - **Seen on:** issue #84's design comment.
+
 ## 0.20.1
 
 - `skills/pr-grade/scripts/grade_block.py`: fixed `read_report` with one fence rule, `fence_after`, that its finding and suspect readers and `_suspects` share: a fence closes only at a line holding a run of its marker at least as long and nothing else, as CommonMark has it, and a suspect's fence also opens after `Output:` on its line, unless a backtick follows on the line, which makes it a code span. Inside a suspect's open fence an `S<n>` line joins the suspect, and `_suspects` finds `Command:` and `Output:` only outside fences. So a field, suspect or run a script printed stays output and clears no lens or suspect.

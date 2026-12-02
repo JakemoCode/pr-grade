@@ -9,7 +9,7 @@ Each entry says what changed, where, and why. Under it, **Before** is the old be
 
 ## 0.21.2
 
-- `skills/pr-grade/scripts/grade_block.py`: fixed `cleared_notes` to end an item at a comma before a lens id when the paren depth is 0, or 1 when the text up to the next lens id holds no `)` without a `(`, and to read a note that opens with `(` and ends the item with `)` as one note, so a lens note holding an unbalanced `(` clears its own lens and the lenses after it. A line that cannot be read still clears nothing.
+- `skills/pr-grade/scripts/grade_block.py`: fixed `cleared_notes` to end an item at a comma before a lens id at paren depth 1 as well as 0 when the line holds a different number of `(` and `)`, and keep the depth-0 split on a balanced line, and to read a note that opens with `(` and ends the item with `)` as one note, so a lens note holding an unbalanced `(` clears its own lens and the lenses after it. A line that cannot be read still clears nothing.
   - **Before:** the depth count never came back down after an unbalanced `(`, so every `, L<n>` after it joined the same item, the item failed to parse, and `merge` reported those lenses as unaccounted.
   - **Seen on:** a grade whose note read `L9 (marker sits above a single-line it( head), L10, L11`.
 

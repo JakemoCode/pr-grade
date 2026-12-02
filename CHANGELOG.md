@@ -7,6 +7,12 @@
 
 Each entry says what changed, where, and why. Under it, **Before** is the old behavior and **Seen on** is the grade that exposed it.
 
+## 0.21.3
+
+- `skills/pr-grade/scripts/grade_block.py`: fixed `cleared_notes` to cut an item that holds a stray `(` only after the first `)` that a comma and a lens id follow, and to split the rest the same way again, so a lens named after a comma inside a later note is no longer cleared and a later note is no longer cut short. An item with no such `)` stays whole. Added `clear_items(value)`, the item splitter `cleared_notes` now calls, so a consumer that vendors this file can call it instead of keeping a copy.
+  - **Before:** 0.21.2 split that item at every `, L<n>`, so `L1 (a marker above a single-line it( head), L3 (walked parse(), L2, L1 callers)` cleared L2, which appears only inside L3's note, and the merge printed 5/5 with L3's note cut. `L1 (it( head), L2 (the L1, L3 readers agree), L3` lost L2 and its note, and `L1 (calls f( once, L5, L6)` cleared L5.
+  - **Seen on:** a review of 0.21.2's split rule, which reproduced both lines above.
+
 ## 0.21.2
 
 - `skills/pr-grade/scripts/grade_block.py`: fixed `cleared_notes` to split a `Verified and clear` item again at each comma before a lens id when that item's own `(` and `)` do not match, and to read a note that opens with `(` and ends the item with `)` as one note, so a lens note holding an unbalanced `(` clears its own lens and the lenses after it. A balanced item is never re-split, and a line that cannot be read still clears nothing.

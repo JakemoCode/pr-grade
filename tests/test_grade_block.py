@@ -678,19 +678,34 @@ class MergeTest(unittest.TestCase):
         self.write('reach', report('5/5', 'L3'))
         self.assertEqual(self.block()['Verified and clear'], 'L1 (a[ b) (c), L2, L3')
 
-    def test_a_note_left_open_at_the_end_of_its_line_runs_on_to_the_line_that_closes_it(self) -> None:
-        self.write('timing', report('5/5', '\nL1 (walked 6 callers), L2 (raced two\nwriters at line 40)'))
-        self.write('reach', report('5/5', 'L3'))
-        block = self.block()
-        self.assertEqual((block['Score'], block['Verified and clear']),
-                         ('5/5', 'L1 (walked 6 callers), L2 (raced two writers at line 40), L3'))
+    def test_a_wrapped_notes_tail_voids_every_line_above_it(self) -> None:
+        # The tail's `)` closes a note opened on some line above, and any line above may sit inside that note.
+        for lines in (['L1 (walked 6 callers), L2 (raced two', 'writers at line 40)'],
+                      ['L2 (raced :) two', 'L1', 'writers)'],
+                      ['L2 (checked two cases, 1) the empty', 'L1', 'list, 2) a full one)'],
+                      ['L2 (walked parse()', 'L1', 'and its callers)']):
+            with self.subTest(lines=lines):
+                self.write('timing', report('5/5', '\n' + '\n'.join(lines)))
+                self.write('reach', report('5/5', 'L3'))
+                merged = self.merged()
+                self.assertIn('L1  unaccounted: ask timing which', merged)
+                self.assertIn('L2  unaccounted: ask timing which', merged)
 
-    def test_a_note_left_open_never_closing_clears_nothing_after_it(self) -> None:
-        self.write('timing', report('5/5', '\nL1 (walked 6 callers\nL2'))
+    def test_a_line_below_a_wrapped_notes_tail_still_clears(self) -> None:
+        self.write('timing', report('5/5', '\nL2 (raced two\nwriters at line 40)\nL1 (walked 6 callers)'))
         self.write('reach', report('5/5', 'L3'))
         merged = self.merged()
-        self.assertIn('L1  unaccounted: ask timing which', merged)
+        self.assertIn('L1  clear', merged)
         self.assertIn('L2  unaccounted: ask timing which', merged)
+
+    def test_a_stray_open_paren_keeps_to_its_own_line(self) -> None:
+        for first in ('L1 (walked f( callers),', 'L1 (walked f( callers) clean', 'L1 (walked 6 callers'):
+            with self.subTest(first=first):
+                self.write('timing', report('5/5', f'\n{first}\nL2'))
+                self.write('reach', report('5/5', 'L3'))
+                merged = self.merged()
+                self.assertIn('L1  unaccounted: ask timing which', merged)
+                self.assertIn('L2  clear', merged)
 
     def test_each_note_on_one_line_is_balanced_alone(self) -> None:
         self.write('timing', report('5/5', '\nL1 (a), L1 (b( c)\nL2'))

@@ -608,6 +608,10 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(grade_block.cleared_notes('L1 (checked, L3 also), L2'), {'L1': '(checked, L3 also)', 'L2': ''})
         self.assertEqual(grade_block.cleared_notes('L1 (see L2, L3 (x))'), {'L1': '(see L2, L3 (x))'})
 
+    def test_a_later_unbalanced_note_does_not_split_an_earlier_balanced_one(self) -> None:
+        self.assertEqual(grade_block.cleared_notes('L1 (checked, L3 also), L2 (it( x)'),
+                         {'L1': '(checked, L3 also)', 'L2': '(it( x)'})
+
     def test_notes_read_the_same_without_an_unbalanced_paren(self) -> None:
         self.assertEqual(set(grade_block.cleared_notes('L1 (a) L2 (b)')), {'L1', 'L2'})
         self.assertEqual(set(grade_block.cleared_notes('L3 (L2 not applicable)')), {'L3'})

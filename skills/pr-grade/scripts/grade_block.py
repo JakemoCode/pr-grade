@@ -164,10 +164,15 @@ def cleared_notes(text: str) -> dict[str, str]:
     """Each lens a `Verified and clear` value clears, as `verified_lenses` reads it, with the notes that
     follow its id joined by a space, or an empty string for a bare id."""
     items, depth, item = [], 0, ''
-    for ch in text + ',':
-        if ch == ',' and depth == 0:
+    # A comma before a lens id ends the item at depth 1 too when nothing later closes that paren, so an
+    # unbalanced `(` in a note cannot swallow the lenses after it. A later `)` that has no `(` of its own
+    # closes the note, so the comma is inside it.
+    for i, ch in enumerate(text + ','):
+        after = text[i + 1:]
+        if ch == ',' and (depth == 0 or i == len(text) or depth == 1 and LEAD_ID.match(after.lstrip())
+                          and after.count('(') >= after.count(')')):
             items.append(item)
-            item = ''
+            item, depth = '', 0
             continue
         depth = max(depth + (ch == '(') - (ch == ')'), 0)
         item += ch
@@ -177,6 +182,8 @@ def cleared_notes(text: str) -> dict[str, str]:
         while rest:
             lead = LEAD_ID.match(rest)
             end = None if lead or not rest.startswith('(') else _note_end(rest)
+            if end is None and rest.startswith('(') and rest.endswith(')'):
+                end = len(rest)  # an unbalanced `(` inside the note: it runs to the item's last `)`
             if lead:
                 last = lead[1]
                 found.setdefault(last, [])

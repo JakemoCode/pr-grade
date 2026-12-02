@@ -597,6 +597,22 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(block['Verified and clear'], 'L1 (not applicable), L2, L3 (no caller outside src/b.py, a.py:4)')
         self.assertEqual(grade_block.verified_lenses(block['Verified and clear']), set(LENSES))
 
+    def test_an_unbalanced_paren_in_a_note_leaves_the_next_lenses_split(self) -> None:
+        cleared = grade_block.cleared_notes('L9 (marker sits above a single-line it( head), L10, L11')
+        self.assertEqual(cleared, {'L9': '(marker sits above a single-line it( head)', 'L10': '', 'L11': ''})
+
+    def test_an_unbalanced_paren_in_the_last_note_still_clears_it(self) -> None:
+        self.assertEqual(grade_block.cleared_notes('L10, L9 (it( head)'), {'L10': '', 'L9': '(it( head)'})
+
+    def test_a_balanced_note_naming_a_lens_after_a_comma_stays_one_note(self) -> None:
+        self.assertEqual(grade_block.cleared_notes('L1 (checked, L3 also), L2'), {'L1': '(checked, L3 also)', 'L2': ''})
+        self.assertEqual(grade_block.cleared_notes('L1 (see L2, L3 (x))'), {'L1': '(see L2, L3 (x))'})
+
+    def test_notes_read_the_same_without_an_unbalanced_paren(self) -> None:
+        self.assertEqual(set(grade_block.cleared_notes('L1 (a) L2 (b)')), {'L1', 'L2'})
+        self.assertEqual(set(grade_block.cleared_notes('L3 (L2 not applicable)')), {'L3'})
+        self.assertEqual(grade_block.cleared_notes('L2 not applicable'), {})
+
     def test_a_note_on_a_lens_a_finding_holds_is_dropped(self) -> None:
         self.write('timing', report('4/5', 'L1 (no await), L2', findings='P1 L1 src/a.py:9 - late write lands\n'))
         self.write('reach', report('5/5', 'L3'))

@@ -104,8 +104,8 @@ SURFACE_REFUSED = 'a surface grade is not a pull request grade'
 LENS_HEADING = re.compile(r'(?m)^###[ \t]+(L\d+)\.')
 LENS_ID = re.compile(r'L\d+\b')
 LEAD_ID = re.compile(r'(L\d+)\b[ \t]*')
-# Where `clear_items` cuts an item that holds a stray `(`: the comma after a note's `)`, before the next lens id.
-STRAY_CUT = re.compile(r'\),\s*(?=L\d+\b)')
+# The lens ids before the one note of an item whose parentheses do not match.
+LEAD_IDS = re.compile(r'(?:L\d+\b[ \t]*)+')
 SHA = re.compile(r'[0-9a-f]{40}')
 REPORT_LINE = re.compile(r'^(Score|Blocking|Verified and clear|Could not verify|Outside my lenses|L7 candidates|Suspects|L\d+):'
                          r'[ \t]*(.*)$')
@@ -162,49 +162,95 @@ def verified_lenses(text: str) -> set[str]:
     return set(cleared_notes(text))
 
 
-def _depth_split(text: str) -> list[str]:
-    """`text` split at each comma outside parentheses."""
-    items, depth, item = [], 0, ''
+def _balanced(text: str) -> bool:
+    """Whether every `)` in `text` closes a `(` before it, and every `(` is closed."""
+    depth = 0
     for ch in text:
-        if ch == ',' and depth == 0:
-            items.append(item)
-            item = ''
-            continue
-        depth = max(depth + (ch == '(') - (ch == ')'), 0)
-        item += ch
-    items.append(item)
-    return items
+        depth += (ch == '(') - (ch == ')')
+        if depth < 0:
+            return False
+    return depth == 0
 
 
 def clear_items(value: str) -> list[str]:
     """The items of a `Verified and clear` value, each a lens id with its notes, in order and stripped.
-    The value splits at each comma outside parentheses. A stray `(` in a note keeps the depth up to the end
-    of the line, so its item swallows every item after it. Such an item, and only such an item, splits once
-    more after the first `)` that a comma and a lens id follow; the rest splits again the same way. With no
-    such `)`, the item stays whole, so a comma before a lens id inside a note never clears that lens."""
-    items, pending = [], _depth_split(value)
-    while pending:
-        item = pending.pop(0)
-        cut = STRAY_CUT.search(item) if item.count('(') != item.count(')') else None
-        if cut is None:
-            items.append(item.strip())
-            continue
-        items.append(item[:cut.start() + 1].strip())
-        pending[:0] = _depth_split(item[cut.end():])
-    return items
+    The value splits at each comma outside parentheses. A note is free text and may hold a stray paren, and
+    no rule can tell which paren is the stray one, so no comma the stray could have moved is a boundary. A
+    stray `(` keeps the depth above zero, so its item runs to the end of the value. A stray `)` takes the
+    depth below zero, and any `)` before that point may be the stray, so the item holding the value's first
+    `)` runs to the end of the value."""
+    cuts, depth = [], 0
+    for i, ch in enumerate(value):
+        if ch == ',' and depth == 0:
+            cuts.append(i)
+        depth += (ch == '(') - (ch == ')')
+        if depth < 0:
+            first = value.index(')')
+            cuts = [cut for cut in cuts if cut < first]
+            break
+    bounds = [-1, *cuts, len(value)]
+    return [value[start + 1:end].strip() for start, end in zip(bounds, bounds[1:])]
+
+
+def _one_note(text: str) -> bool:
+    """Whether `text` is one note: it opens with `(`, ends with `)`, and no `)` before its last closes that
+    first `(`."""
+    depth = 0
+    for ch in text[:-1]:
+        depth += (ch == '(') - (ch == ')')
+        if depth < 1:
+            return False
+    return text.startswith('(') and text.endswith(')')
+
+
+def _closes_nothing(text: str) -> bool:
+    """Whether a `)` in `text` closes no `(` before it in `text`."""
+    depth = 0
+    for ch in text:
+        depth += (ch == '(') - (ch == ')')
+        if depth < 0:
+            return True
+    return False
+
+
+def clear_lines(lines: list[str]) -> list[str]:
+    """A report's `Verified and clear` lines that `cleared_notes` may read, each without a leading list bullet. A
+    line with a `)` that closes nothing on it is the tail of a note wrapped from a line above, and any line above
+    may sit inside that note, so the last such line and every line above it are dropped. A stray `(` keeps to its
+    own line."""
+    lines = [BULLET.sub('', line) for line in lines]
+    tail = max((i for i, line in enumerate(lines) if _closes_nothing(line)), default=-1)
+    return lines[tail + 1:]
+
+
+def _as_balanced(note: str) -> str:
+    """`note` as the block's one combined line can hold it. A note `cleared_notes` read opens with `(` and
+    ends with `)`; an unbalanced one keeps those two and writes every paren between them as a bracket, so the
+    combined line splits where the report's lines did."""
+    if _balanced(note):
+        return note
+    return note[0] + note[1:-1].translate(str.maketrans('()', '[]')) + note[-1]
 
 
 def cleared_notes(text: str) -> dict[str, str]:
     """Each lens a `Verified and clear` value clears, as `verified_lenses` reads it, with the notes that
-    follow its id joined by a space, or an empty string for a bare id."""
+    follow its id joined by a space, or an empty string for a bare id. An item whose parentheses do not
+    match clears only the lens ids before its first `(`, and only when the rest of it is one note: it ends
+    the item with `)` and that first `(` stays open until then. Any other such item clears nothing, so an
+    item with a stray `)`, which may be the wrapped tail of a note above it, never clears its lead id."""
     cleared: dict[str, str] = {}
     for item in clear_items(text):
         rest, found, last = item.strip().rstrip('.'), {}, None
+        if not _balanced(rest):
+            paren = rest.find('(')
+            if paren > 0 and LEAD_IDS.fullmatch(rest[:paren]) and _one_note(rest[paren:]):
+                ids = LENS_ID.findall(rest[:paren])
+                found = {lens: [] for lens in ids}
+                found[ids[-1]].append(rest[paren:])
+            rest = ''
         while rest:
             lead = LEAD_ID.match(rest)
             end = None if lead or not rest.startswith('(') else _note_end(rest)
-            if end is None and rest.startswith('(') and rest.endswith(')'):
-                end = len(rest)  # an unbalanced `(` inside the note: it runs to the item's last `)`
             if lead:
                 last = lead[1]
                 found.setdefault(last, [])
@@ -582,7 +628,13 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                     status[lens] = f'open claim from {group}'
         outside += [f'{group}: {item}' for item in fields.get('Outside my lenses', [])
                     if item.lower().rstrip('.') != 'none']
-        verified = cleared_notes(', '.join(fields.get('Verified and clear', [])))
+        # Each line reads on its own, so a stray `(` on one line leaves the next line's lenses whole. Each item's notes
+        # are balanced apart, so one stray rewrites no other note; `cleared_notes` splits an item into itself again.
+        verified: dict[str, str] = {}
+        for line in clear_lines(fields.get('Verified and clear', [])):
+            for item in clear_items(line):
+                for lens, note in cleared_notes(item).items():
+                    verified[lens] = ' '.join(n for n in (verified.get(lens, ''), _as_balanced(note)) if n)
         for lens in held:
             status.setdefault(lens, 'clear' if lens in verified else f'unaccounted: ask {group} which')
             notes[lens] = verified.get(lens, '')

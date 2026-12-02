@@ -7,6 +7,12 @@
 
 Each entry says what changed, where, and why. Under it, **Before** is the old behavior and **Seen on** is the grade that exposed it.
 
+## 0.21.1
+
+- `skills/pr-grade/scripts/proof_dir.py`: fixed `make` with a `--no-local` clone, which reads objects through `git upload-pack` and writes each copy a pack of its own, followed by a fetch of the graded commit and the `--since` commit by SHA, so a repack in the graded repository can no longer kill a copy mid-clone and a commit no branch reaches still lands in the copy. Both run with `fetch.fsckObjects` off, so a `transfer.fsckObjects` set globally does not refuse an old commit with a malformed header that the repository already holds. A copy still holds its own objects, so a reset and `gc` in the author's checkout cannot break it. Each copy costs more: on a 387 MiB repository a copy took 1.9 s to clone instead of 0.02 s, five copies 13.9 s instead of 4.4 s with checkout, and each wrote its own 387 MiB pack.
+  - **Before:** the local clone hardlinked object files one at a time, and a `git repack -d` in the repository, such as the one `git maintenance run --auto` starts after a commit, deleted a file between the listing and the copy. The clone died with `failed to copy file`, `hardlink different from source` or a ref to a missing object, and `grade_prep` exited before any grader started.
+  - **Seen on:** a fan-out grade whose prep failed while a commit's detached maintenance repacked the repository.
+
 ## 0.21.0
 
 A refutation in the 0.19.0 form, a `Command:` and its `Output:`, now lands under `Could not verify`. A repository that vendors these scripts vendors 0.21.0 before it updates the installed plugin.

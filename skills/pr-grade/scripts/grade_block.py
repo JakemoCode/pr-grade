@@ -203,6 +203,22 @@ def _one_note(text: str) -> bool:
     return text.startswith('(') and text.endswith(')')
 
 
+def clear_lines(lines: list[str]) -> list[str]:
+    """A report's `Verified and clear` lines as `cleared_notes` reads them, each without a leading list bullet. A
+    line that leaves a note open, with more `(` than `)` and no `)` at its end, was wrapped: it runs on, joined by a
+    space, through the line that closes the note, or to the end of the field, so no line inside the note is read as
+    a clearance of its own."""
+    whole, open_note = [], False
+    for line in lines:
+        if open_note:
+            whole[-1] += ' ' + line
+            open_note = whole[-1].count('(') > whole[-1].count(')')
+        else:
+            whole.append(BULLET.sub('', line))
+            open_note = whole[-1].count('(') > whole[-1].count(')') and not whole[-1].rstrip('.').endswith(')')
+    return whole
+
+
 def _as_balanced(note: str) -> str:
     """`note` as the block's one combined line can hold it. A note `cleared_notes` read opens with `(` and
     ends with `)`; an unbalanced one keeps those two and writes every paren between them as a bracket, so the
@@ -608,12 +624,13 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                     status[lens] = f'open claim from {group}'
         outside += [f'{group}: {item}' for item in fields.get('Outside my lenses', [])
                     if item.lower().rstrip('.') != 'none']
-        # Each line reads on its own, so a stray paren on one line leaves the next line's lenses whole. A line
-        # written as a list item reads without its bullet.
+        # Each line reads on its own, so a stray paren on one line leaves the next line's lenses whole; each item's
+        # notes are balanced apart, so one stray rewrites no other note.
         verified: dict[str, str] = {}
-        for line in fields.get('Verified and clear', []):
-            for lens, note in cleared_notes(BULLET.sub('', line)).items():
-                verified[lens] = ' '.join(n for n in (verified.get(lens, ''), _as_balanced(note)) if n)
+        for line in clear_lines(fields.get('Verified and clear', [])):
+            for item in clear_items(line):
+                for lens, note in cleared_notes(item).items():
+                    verified[lens] = ' '.join(n for n in (verified.get(lens, ''), _as_balanced(note)) if n)
         for lens in held:
             status.setdefault(lens, 'clear' if lens in verified else f'unaccounted: ask {group} which')
             notes[lens] = verified.get(lens, '')

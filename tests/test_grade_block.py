@@ -693,7 +693,7 @@ class MergeTest(unittest.TestCase):
         self.assertIn('L2  unaccounted: ask timing which', merged)
 
     def test_each_note_on_one_line_is_balanced_alone(self) -> None:
-        self.write('timing', report('5/5', 'L1 (a), L1 (b( c), L2'))
+        self.write('timing', report('5/5', '\nL1 (a), L1 (b( c)\nL2'))
         self.write('reach', report('5/5', 'L3'))
         self.assertEqual(self.block()['Verified and clear'], 'L1 (a) (b[ c), L2, L3')
 

@@ -172,6 +172,7 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn('for each lens you hold', lens_line)
         verified = re.search(r'(?m)^Verified and clear: (.*)$', block).group(1)
         self.assertIn('the strongest input you tried', verified)
+        self.assertIn('one per line with no bullet', verified)
         self.assertIn('the strongest input you tried', section(AGENT, 'Work'))
         self.assertIn('`Verified and clear`', section(LENSES, '3. The fourteen lenses'))
 

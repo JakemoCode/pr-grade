@@ -320,7 +320,8 @@ def main() -> None:
         since = git(repo, 'rev-parse', '--verify', f'{args.since}^{{commit}}').strip() if args.since else None
         print('\n'.join(make(repo, sha, args.names or ['grade'], load_config(repo), Path(tempfile.gettempdir()), since)))
     except subprocess.CalledProcessError as failed:
-        sys.exit(f"{' '.join(failed.cmd)} failed:{(failed.stderr or '').strip() or f'exit {failed.returncode}'}")
+        sys.exit(f"{' '.join(failed.cmd)} failed: "
+                 f"{(failed.stderr or '').strip() or f'exit {failed.returncode}'}")
 
 
 if __name__ == '__main__':

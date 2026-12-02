@@ -609,6 +609,10 @@ class MergeTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(list(grade_block.cleared_notes(text)), ['L1'] + (['L2'] if text.endswith('L2') else []))
 
+    def test_a_stray_paren_elsewhere_leaves_a_balanced_note_whole(self) -> None:
+        self.assertEqual(grade_block.cleared_notes('L1 (see, L2 (b), done), L3 (it( y)'),
+                         {'L1': '(see, L2 (b), done)', 'L3': '(it( y)'})
+
     def test_notes_read_the_same_without_an_unbalanced_paren(self) -> None:
         self.assertEqual(set(grade_block.cleared_notes('L1 (a) L2 (b)')), {'L1', 'L2'})
         self.assertEqual(set(grade_block.cleared_notes('L3 (L2 not applicable)')), {'L3'})

@@ -164,18 +164,18 @@ def cleared_notes(text: str) -> dict[str, str]:
     """Each lens a `Verified and clear` value clears, as `verified_lenses` reads it, with the notes that
     follow its id joined by a space, or an empty string for a bare id."""
     items, depth, item = [], 0, ''
-    # A line whose parentheses do not balance cannot be split by depth alone: the stray `(` keeps the depth
-    # up to the end, so the lenses after it would join its item. On such a line a comma before a lens id
-    # ends the item at depth 1 too. A balanced line keeps the depth-0 split.
-    unbalanced = text.count('(') != text.count(')')
-    for i, ch in enumerate(text + ','):
-        if ch == ',' and (depth == 0 or i == len(text)
-                          or unbalanced and depth == 1 and LEAD_ID.match(text[i + 1:].lstrip())):
+    for ch in text:
+        if ch == ',' and depth == 0:
             items.append(item)
-            item, depth = '', 0
+            item = ''
             continue
         depth = max(depth + (ch == '(') - (ch == ')'), 0)
         item += ch
+    items.append(item)
+    # A stray `(` keeps the depth up to the end of the line, so its item swallows every lens after it.
+    # Re-split only such an item, at each comma before a lens id. A balanced item is never re-split.
+    items = [part for it in items
+             for part in (re.split(r',\s*(?=L\d+\b)', it) if it.count('(') != it.count(')') else [it])]
     cleared: dict[str, str] = {}
     for item in items:
         rest, found, last = item.strip().rstrip('.'), {}, None

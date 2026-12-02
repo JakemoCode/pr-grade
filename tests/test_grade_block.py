@@ -678,6 +678,25 @@ class MergeTest(unittest.TestCase):
         self.write('reach', report('5/5', 'L3'))
         self.assertEqual(self.block()['Verified and clear'], 'L1 (a[ b) (c), L2, L3')
 
+    def test_a_note_left_open_at_the_end_of_its_line_runs_on_to_the_line_that_closes_it(self) -> None:
+        self.write('timing', report('5/5', '\nL1 (walked 6 callers), L2 (raced two\nwriters at line 40)'))
+        self.write('reach', report('5/5', 'L3'))
+        block = self.block()
+        self.assertEqual((block['Score'], block['Verified and clear']),
+                         ('5/5', 'L1 (walked 6 callers), L2 (raced two writers at line 40), L3'))
+
+    def test_a_note_left_open_never_closing_clears_nothing_after_it(self) -> None:
+        self.write('timing', report('5/5', '\nL1 (walked 6 callers\nL2'))
+        self.write('reach', report('5/5', 'L3'))
+        merged = self.merged()
+        self.assertIn('L1  unaccounted: ask timing which', merged)
+        self.assertIn('L2  unaccounted: ask timing which', merged)
+
+    def test_each_note_on_one_line_is_balanced_alone(self) -> None:
+        self.write('timing', report('5/5', 'L1 (a), L1 (b( c), L2'))
+        self.write('reach', report('5/5', 'L3'))
+        self.assertEqual(self.block()['Verified and clear'], 'L1 (a) (b[ c), L2, L3')
+
     def test_a_one_line_report_with_a_stray_paren_merges_to_the_floor(self) -> None:
         self.write('timing', report('5/5', 'L1 (it( calls f(), L2, and L3), L3, L4'))
         self.write('reach', report('5/5', 'L3'))

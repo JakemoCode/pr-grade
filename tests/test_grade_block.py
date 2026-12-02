@@ -632,8 +632,12 @@ class MergeTest(unittest.TestCase):
 
     def test_a_stray_closing_paren_clears_no_lens_before_it(self) -> None:
         # The stray `)` may be `1)`, so `, L2, 2` may sit inside L1's note.
-        self.assertEqual(grade_block.cleared_notes('L1 (see 1), L2, 2) also)'), {'L1': '(see 1), L2, 2) also)'})
+        self.assertEqual(grade_block.cleared_notes('L1 (see 1), L2, 2) also)'), {})
         self.assertEqual(grade_block.cleared_notes('L3, L1 (see 1), L2, 2) also'), {'L3': ''})
+
+    def test_a_line_with_a_stray_closing_paren_clears_nothing(self) -> None:
+        # Such a line may be the wrapped tail of the note above it, so its lead id may sit inside that note.
+        self.assertEqual(grade_block.cleared_notes('L7 (timing) path is fine too)'), {})
 
     def test_an_item_with_a_stray_paren_clears_only_the_ids_before_one_note(self) -> None:
         self.assertEqual(grade_block.cleared_notes('L1 L2 (calls f( once, L5, L6)'),
@@ -655,6 +659,24 @@ class MergeTest(unittest.TestCase):
         self.assertEqual((block['Score'], block['Verified and clear']), ('5/5', 'L1 (it[ head), L2, L3'))
         self.assertEqual(grade_block.cleared_notes(block['Verified and clear']),
                          {'L1': '(it[ head)', 'L2': '', 'L3': ''})
+
+    def test_a_wrapped_note_never_clears_the_lens_its_tail_names(self) -> None:
+        self.write('timing', report('5/5', '\nL2 (walked 6 callers; the one on the\n  L1 (timing) path is fine too)'))
+        self.write('reach', report('5/5', 'L3'))
+        merged = self.merged()
+        self.assertIn('L1  unaccounted: ask timing which', merged)
+        self.assertEqual(floor(grade_block.parse(merged)), '2/5')
+
+    def test_one_lens_per_line_as_a_list_clears_each(self) -> None:
+        self.write('timing', report('5/5', '\n- L1 (walked 6 callers)\n* L2'))
+        self.write('reach', report('5/5', 'L3'))
+        block = self.block()
+        self.assertEqual((block['Score'], block['Verified and clear']), ('5/5', 'L1 (walked 6 callers), L2, L3'))
+
+    def test_a_stray_paren_in_one_note_leaves_the_lenss_other_notes_alone(self) -> None:
+        self.write('timing', report('5/5', '\nL1 (a( b)\nL1 (c)\nL2'))
+        self.write('reach', report('5/5', 'L3'))
+        self.assertEqual(self.block()['Verified and clear'], 'L1 (a[ b) (c), L2, L3')
 
     def test_a_one_line_report_with_a_stray_paren_merges_to_the_floor(self) -> None:
         self.write('timing', report('5/5', 'L1 (it( calls f(), L2, and L3), L3, L4'))

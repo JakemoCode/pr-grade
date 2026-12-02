@@ -203,20 +203,24 @@ def _one_note(text: str) -> bool:
     return text.startswith('(') and text.endswith(')')
 
 
+def _closes_nothing(text: str) -> bool:
+    """Whether a `)` in `text` closes no `(` before it in `text`."""
+    depth = 0
+    for ch in text:
+        depth += (ch == '(') - (ch == ')')
+        if depth < 0:
+            return True
+    return False
+
+
 def clear_lines(lines: list[str]) -> list[str]:
-    """A report's `Verified and clear` lines as `cleared_notes` reads them, each without a leading list bullet. A
-    line that leaves a note open, with more `(` than `)` and no `)` at its end, was wrapped: it runs on, joined by a
-    space, through the line that closes the note, or to the end of the field, so no line inside the note is read as
-    a clearance of its own."""
-    whole, open_note = [], False
-    for line in lines:
-        if open_note:
-            whole[-1] += ' ' + line
-            open_note = whole[-1].count('(') > whole[-1].count(')')
-        else:
-            whole.append(BULLET.sub('', line))
-            open_note = whole[-1].count('(') > whole[-1].count(')') and not whole[-1].rstrip('.').endswith(')')
-    return whole
+    """A report's `Verified and clear` lines that `cleared_notes` may read, each without a leading list bullet. A
+    line with a `)` that closes nothing on it is the tail of a note wrapped from a line above, and any line above
+    may sit inside that note, so the last such line and every line above it are dropped. A stray `(` keeps to its
+    own line."""
+    lines = [BULLET.sub('', line) for line in lines]
+    tail = max((i for i, line in enumerate(lines) if _closes_nothing(line)), default=-1)
+    return lines[tail + 1:]
 
 
 def _as_balanced(note: str) -> str:
@@ -624,8 +628,8 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                     status[lens] = f'open claim from {group}'
         outside += [f'{group}: {item}' for item in fields.get('Outside my lenses', [])
                     if item.lower().rstrip('.') != 'none']
-        # Each line reads on its own, so a stray paren on one line leaves the next line's lenses whole; each item's
-        # notes are balanced apart, so one stray rewrites no other note.
+        # Each line reads on its own, so a stray `(` on one line leaves the next line's lenses whole. Each item's notes
+        # are balanced apart, so one stray rewrites no other note; `cleared_notes` splits an item into itself again.
         verified: dict[str, str] = {}
         for line in clear_lines(fields.get('Verified and clear', [])):
             for item in clear_items(line):

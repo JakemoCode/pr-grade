@@ -104,6 +104,8 @@ SURFACE_REFUSED = 'a surface grade is not a pull request grade'
 LENS_HEADING = re.compile(r'(?m)^###[ \t]+(L\d+)\.')
 LENS_ID = re.compile(r'L\d+\b')
 LEAD_ID = re.compile(r'(L\d+)\b[ \t]*')
+# Where `clear_items` cuts an item that holds a stray `(`: the comma after a note's `)`, before the next lens id.
+STRAY_CUT = re.compile(r'\),\s*(?=L\d+\b)')
 SHA = re.compile(r'[0-9a-f]{40}')
 REPORT_LINE = re.compile(r'^(Score|Blocking|Verified and clear|Could not verify|Outside my lenses|L7 candidates|Suspects|L\d+):'
                          r'[ \t]*(.*)$')
@@ -160,9 +162,8 @@ def verified_lenses(text: str) -> set[str]:
     return set(cleared_notes(text))
 
 
-def cleared_notes(text: str) -> dict[str, str]:
-    """Each lens a `Verified and clear` value clears, as `verified_lenses` reads it, with the notes that
-    follow its id joined by a space, or an empty string for a bare id."""
+def _depth_split(text: str) -> list[str]:
+    """`text` split at each comma outside parentheses."""
     items, depth, item = [], 0, ''
     for ch in text:
         if ch == ',' and depth == 0:
@@ -172,12 +173,32 @@ def cleared_notes(text: str) -> dict[str, str]:
         depth = max(depth + (ch == '(') - (ch == ')'), 0)
         item += ch
     items.append(item)
-    # A stray `(` keeps the depth up to the end of the line, so its item swallows every lens after it.
-    # Re-split only such an item, at each comma before a lens id. A balanced item is never re-split.
-    items = [part for it in items
-             for part in (re.split(r',\s*(?=L\d+\b)', it) if it.count('(') != it.count(')') else [it])]
+    return items
+
+
+def clear_items(value: str) -> list[str]:
+    """The items of a `Verified and clear` value, each a lens id with its notes, in order and stripped.
+    The value splits at each comma outside parentheses. A stray `(` in a note keeps the depth up to the end
+    of the line, so its item swallows every item after it. Such an item, and only such an item, splits once
+    more after the first `)` that a comma and a lens id follow; the rest splits again the same way. With no
+    such `)`, the item stays whole, so a comma before a lens id inside a note never clears that lens."""
+    items, pending = [], _depth_split(value)
+    while pending:
+        item = pending.pop(0)
+        cut = STRAY_CUT.search(item) if item.count('(') != item.count(')') else None
+        if cut is None:
+            items.append(item.strip())
+            continue
+        items.append(item[:cut.start() + 1].strip())
+        pending[:0] = _depth_split(item[cut.end():])
+    return items
+
+
+def cleared_notes(text: str) -> dict[str, str]:
+    """Each lens a `Verified and clear` value clears, as `verified_lenses` reads it, with the notes that
+    follow its id joined by a space, or an empty string for a bare id."""
     cleared: dict[str, str] = {}
-    for item in items:
+    for item in clear_items(text):
         rest, found, last = item.strip().rstrip('.'), {}, None
         while rest:
             lead = LEAD_ID.match(rest)

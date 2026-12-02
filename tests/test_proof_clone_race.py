@@ -54,21 +54,23 @@ class CloneRaceTest(unittest.TestCase):
         repack that packs them and deletes every loose object and the old pack. The new objects hang
         from a ref, since `repack -a` leaves unreachable loose objects where they are, and the ref
         moves each time, so the store stays the same size."""
-        n = 0
-        while not stop.is_set():
-            paths = [self.blobs / str(i) for i in range(FILES)]
-            for i, blob in enumerate(paths):
-                blob.write_text(f'churn {n} {i}\n')
-            shas = git(self.repo, 'hash-object', '-w', '--stdin-paths',
-                       stdin=''.join(f'{p}\n' for p in paths)).split()
-            tree = git(self.repo, 'mktree', stdin=''.join(f'100644 blob {s}\t{i}\n' for i, s in enumerate(shas)))
-            commit = git(self.repo, 'commit-tree', '-m', f'churn {n}', tree.strip()).strip()
-            git(self.repo, 'update-ref', 'refs/churn', commit)
-            git(self.repo, 'repack', '-a', '-d', '-q')
-            n += 1
+        try:
+            while not stop.is_set():
+                paths = [self.blobs / str(i) for i in range(FILES)]
+                for i, blob in enumerate(paths):
+                    blob.write_text(f'churn {self.repacks} {i}\n')
+                shas = git(self.repo, 'hash-object', '-w', '--stdin-paths',
+                           stdin=''.join(f'{p}\n' for p in paths)).split()
+                tree = git(self.repo, 'mktree', stdin=''.join(f'100644 blob {s}\t{i}\n' for i, s in enumerate(shas)))
+                commit = git(self.repo, 'commit-tree', '-m', f'churn {self.repacks}', tree.strip()).strip()
+                git(self.repo, 'update-ref', 'refs/churn', commit)
+                git(self.repo, 'repack', '-a', '-d', '-q')
+                self.repacks += 1
+        except BaseException as error:  # an exception in a thread fails no test, so the test reads it from here
+            self.churn_error = error
 
     def test_every_copy_is_made_at_the_graded_commit_while_a_repack_runs(self) -> None:
-        stop = threading.Event()
+        stop, self.repacks, self.churn_error = threading.Event(), 0, None
         churner = threading.Thread(target=self.churn, args=(stop,), daemon=True)
         churner.start()
         try:
@@ -76,7 +78,7 @@ class CloneRaceTest(unittest.TestCase):
                 try:
                     lines = proof_dir.make(self.repo, self.sha, NAMES, {}, self.parent)
                 except subprocess.CalledProcessError as failed:
-                    self.fail(f'round {round_}: {" ".join(failed.cmd[:4])} failed: {failed.stderr.strip()}')
+                    self.fail(f'round {round_}: {" ".join(failed.cmd)} failed: {failed.stderr.strip()}')
                 made = dict(line.split(': ', 1) for line in lines if ': ' in line)
                 for name in NAMES:
                     copy = Path(made[f'copy {name}'])
@@ -87,6 +89,9 @@ class CloneRaceTest(unittest.TestCase):
         finally:
             stop.set()
             churner.join()
+        # A churner that died, or never got one repack done, leaves this test passing without any race to survive.
+        self.assertIsNone(self.churn_error)
+        self.assertGreater(self.repacks, 0)
 
 
 if __name__ == '__main__':

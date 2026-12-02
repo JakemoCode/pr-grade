@@ -618,6 +618,33 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(set(grade_block.cleared_notes('L3 (L2 not applicable)')), {'L3'})
         self.assertEqual(grade_block.cleared_notes('L2 not applicable'), {})
 
+    def test_a_stray_paren_splits_only_at_a_closing_paren_before_a_lens_id(self) -> None:
+        rows = {
+            'L9 (marker above a single-line it( head), L10, L11':
+                {'L9': '(marker above a single-line it( head)', 'L10': '', 'L11': ''},
+            'L1 (a marker above a single-line it( head), L3 (walked parse(), L2, L1 callers)':
+                {'L1': '(a marker above a single-line it( head)', 'L3': '(walked parse(), L2, L1 callers)'},
+            'L1 (it( head), L2 (the L1, L3 readers agree), L3':
+                {'L1': '(it( head)', 'L2': '(the L1, L3 readers agree)', 'L3': ''},
+            'L1 (calls f( once, L5, L6)': {'L1': '(calls f( once, L5, L6)'},
+            'L1 (it( x), L2 (see, L3 (y)), L4': {'L1': '(it( x)', 'L2': '(see, L3 (y))', 'L4': ''},
+        }
+        for text, cleared in rows.items():
+            with self.subTest(text=text):
+                self.assertEqual(grade_block.cleared_notes(text), cleared)
+
+    def test_clear_items_splits_a_value_into_its_items(self) -> None:
+        self.assertEqual(grade_block.clear_items('L1 (it( head), L2 (the L1, L3 readers agree), L3'),
+                         ['L1 (it( head)', 'L2 (the L1, L3 readers agree)', 'L3'])
+        self.assertEqual(grade_block.clear_items('L1 (calls f( once, L5, L6)'), ['L1 (calls f( once, L5, L6)'])
+
+    def test_a_lens_named_only_inside_a_later_note_stays_unaccounted(self) -> None:
+        self.write('timing', report('5/5', 'L1 (a marker above a single-line it( head), L3 (walked parse(), L2, L1 callers)'))
+        self.write('reach', report('5/5', 'L3'))
+        merged = self.merged()
+        self.assertIn('unaccounted: ask timing which', merged)
+        self.assertNotEqual(grade_block.parse(merged)['Score'], '5/5')
+
     def test_a_note_on_a_lens_a_finding_holds_is_dropped(self) -> None:
         self.write('timing', report('4/5', 'L1 (no await), L2', findings='P1 L1 src/a.py:9 - late write lands\n'))
         self.write('reach', report('5/5', 'L3'))

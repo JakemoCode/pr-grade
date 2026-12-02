@@ -11,16 +11,18 @@ Each entry says what changed, where, and why. Under it, **Before** is the old be
 
 A one-line `Verified and clear` value holding a stray paren now clears nothing from the item that holds it to the end of the line, and the merge's floor drops to 2/5. One lens per line, which graders now write, keeps the stray to its own lens.
 
-- `skills/pr-grade/scripts/grade_block.py`: changed `clear_items` to split only at commas outside parentheses, with no clamp and no cut after a `)`, so that no comma a stray paren could have moved is read as a boundary. A stray `(` runs its item to the end of the value, and a stray `)` runs the item holding the value's first `)` to the end. `cleared_notes` reads such an item only as lens ids before one note that ends it with `)`, and otherwise clears nothing from it.
+- `skills/pr-grade/scripts/grade_block.py`: changed `clear_items` to split only at commas outside parentheses, with no clamp and no cut after a `)`, so that no comma a stray paren could have moved is read as a boundary. A stray `(` runs its item to the end of the value, and a stray `)` runs the item holding the value's first `)` to the end. `cleared_notes` reads such an item only as lens ids before one note whose first `(` stays open until the `)` that ends the item, and otherwise clears nothing from it, so an item with a stray `)` never clears.
   - **Before:** 0.21.2 and 0.21.3 each guessed which paren was the stray one, and each guess cleared a lens named only inside a note. On 0.21.3, `L1 (it( calls f(), L2, and L3), L3, L4` cleared L2 and the merge printed 5/5, as did `L1 (it( head) L4, L3 (walked parse(), L2, L1 callers)` and `L1 (it( head)., L3 (walked parse(), L2, L1 callers), L4`. `L1 (see 1), L2, 2) also)` cleared L2 on every release. `L1 (it( head), L2 (the L1, L3 readers agree), L3` reads two ways, a stray `it(` or a missing `)`, and now clears nothing.
   - **Seen on:** a root-cause review of 0.21.3's cut rule, which reproduced the lines above.
-- `skills/pr-grade/scripts/grade_block.py`: changed `merge` to read each `Verified and clear` line of a report on its own and take the union, instead of joining them with `, ` first, and to write the inner parens of a note that does not balance as brackets, so the block's one combined line balances and reads back the same lenses.
-  - **Before:** a stray paren on one line of a report ran on into the lines below it, and the combined line copied the stray into the block.
+- `skills/pr-grade/scripts/grade_block.py`: changed `merge` to read each `Verified and clear` line of a report on its own, without a leading list bullet, and take the union, instead of joining them with `, ` first, and to write the inner parens of each note that does not balance as brackets, so the block's one combined line balances and reads back the same lenses. A note wrapped onto a line at the same indent now leaves its lens unaccounted; one wrapped onto a deeper indent still joins its line.
+  - **Before:** a stray paren on one line of a report ran on into the lines below it, the combined line copied the stray into the block, and a line written as `- L2` cleared nothing.
   - **Seen on:** the same review.
 - `agents/grade.md`: changed the report shape to one cleared lens per line under `Verified and clear`, its id first and no bullet, so a stray paren in one note leaves only that lens unaccounted.
   - **Before:** the shape put every cleared lens on one line.
   - **Seen on:** the same review.
-- `skills/pr-grade/SKILL.md`, `skills/pr-grade/scoring.md`: changed the block's `Verified and clear` template to write a paren inside a note as a bracket, and said the merge does the same.
+- `skills/pr-grade/SKILL.md`, `skills/pr-grade/scoring.md`: changed the block's `Verified and clear` template to write a paren inside a note as a bracket, and said the merge does the same for a note that does not balance, so an in-thread block reads the way a merged one does.
+  - **Before:** the template showed notes with no rule about a paren inside one.
+  - **Seen on:** the same review.
 
 Known limit: two strays that cancel on one line still forge a boundary, as `L1 (see 1), L2, and it( later)` clears L2. 0.21.1 read it the same way. One lens per line avoids it.
 

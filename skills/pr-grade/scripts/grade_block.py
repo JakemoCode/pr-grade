@@ -192,6 +192,17 @@ def clear_items(value: str) -> list[str]:
     return [value[start + 1:end].strip() for start, end in zip(bounds, bounds[1:])]
 
 
+def _one_note(text: str) -> bool:
+    """Whether `text` is one note: it opens with `(`, ends with `)`, and no `)` before its last closes that
+    first `(`."""
+    depth = 0
+    for ch in text[:-1]:
+        depth += (ch == '(') - (ch == ')')
+        if depth < 1:
+            return False
+    return text.startswith('(') and text.endswith(')')
+
+
 def _as_balanced(note: str) -> str:
     """`note` as the block's one combined line can hold it. A note `cleared_notes` read opens with `(` and
     ends with `)`; an unbalanced one keeps those two and writes every paren between them as a bracket, so the
@@ -204,14 +215,15 @@ def _as_balanced(note: str) -> str:
 def cleared_notes(text: str) -> dict[str, str]:
     """Each lens a `Verified and clear` value clears, as `verified_lenses` reads it, with the notes that
     follow its id joined by a space, or an empty string for a bare id. An item whose parentheses do not
-    match clears only the lens ids before its first `(`, and only when the rest of it is one note that ends
-    the item with `)`; any other such item clears nothing."""
+    match clears only the lens ids before its first `(`, and only when the rest of it is one note: it ends
+    the item with `)` and that first `(` stays open until then. Any other such item clears nothing, so an
+    item with a stray `)`, which may be the wrapped tail of a note above it, never clears its lead id."""
     cleared: dict[str, str] = {}
     for item in clear_items(text):
         rest, found, last = item.strip().rstrip('.'), {}, None
         if not _balanced(rest):
             paren = rest.find('(')
-            if paren > 0 and LEAD_IDS.fullmatch(rest[:paren]) and rest.endswith(')'):
+            if paren > 0 and LEAD_IDS.fullmatch(rest[:paren]) and _one_note(rest[paren:]):
                 ids = LENS_ID.findall(rest[:paren])
                 found = {lens: [] for lens in ids}
                 found[ids[-1]].append(rest[paren:])
@@ -596,11 +608,12 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                     status[lens] = f'open claim from {group}'
         outside += [f'{group}: {item}' for item in fields.get('Outside my lenses', [])
                     if item.lower().rstrip('.') != 'none']
-        # Each line reads on its own, so a stray paren on one line leaves the next line's lenses whole.
+        # Each line reads on its own, so a stray paren on one line leaves the next line's lenses whole. A line
+        # written as a list item reads without its bullet.
         verified: dict[str, str] = {}
         for line in fields.get('Verified and clear', []):
-            for lens, note in cleared_notes(line).items():
-                verified[lens] = ' '.join(n for n in (verified.get(lens, ''), note) if n)
+            for lens, note in cleared_notes(BULLET.sub('', line)).items():
+                verified[lens] = ' '.join(n for n in (verified.get(lens, ''), _as_balanced(note)) if n)
         for lens in held:
             status.setdefault(lens, 'clear' if lens in verified else f'unaccounted: ask {group} which')
             notes[lens] = verified.get(lens, '')
@@ -612,7 +625,7 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
     unapplied = [lens for lens in lenses if status.get(lens) != SKIPPED
                  and not status.get(lens, '').startswith(('clear', 'P', 'open'))]
     floor = 2 if unapplied else 5 if count == 0 else 4 if count == 1 else 3
-    clear = [f"{lens} {_as_balanced(notes[lens])}".rstrip() if status.get(lens) == 'clear' else f'{lens} (not applicable)'
+    clear = [f"{lens} {notes[lens]}".rstrip() if status.get(lens) == 'clear' else f'{lens} (not applicable)'
              for lens in lenses if status.get(lens) in ('clear', SKIPPED)]
     # A 2 comes from a lens no report assessed, so that explains the score before any finding does.
     first = ('not assessed: ' + '; '.join(f"{lens} ({status.get(lens, 'not held by any grader')})" for lens in unapplied)

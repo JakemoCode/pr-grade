@@ -667,7 +667,7 @@ def main() -> None:
         made = proof_dir.make(root, head, list(groups) + ([SWEEP_COPY] if sweep_tests else []), config,
                               Path(tempfile.gettempdir()), since=None if surface else fork)
     except subprocess.CalledProcessError as failed:
-        sys.exit(f"grade_prep: making the proof copies failed at `git {' '.join(failed.cmd[1:3])}`: "
+        sys.exit(f"grade_prep: making the proof copies failed at `{' '.join(failed.cmd)}`: "
                  f"{(failed.stderr or '').strip()}")
     fields = dict(line.split(': ', 1) for line in made if ': ' in line)
     proof_root = Path(fields['root'])

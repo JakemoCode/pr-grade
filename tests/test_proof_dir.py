@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent / 'skills/pr-grade/scripts'
@@ -125,6 +126,35 @@ class CopyTest(Fixture):
         git(tree, 'commit', '-q', '-am', 'topic')
         lines = proof_dir.make(tree, git(tree, 'rev-parse', 'HEAD').strip(), ['grade'], {}, self.parent)
         self.assertEqual((Path(fields(lines)['copy grade']) / 'src.js').read_text(), 'module.exports = 3\n')
+
+    def test_commits_no_branch_reaches_are_in_the_copy(self) -> None:
+        # The clone takes what branches and tags reach. A commit on a detached worktree's HEAD, and a fork
+        # point only a remote-tracking ref reaches, are neither, and a grader checks out both by SHA.
+        since = self.commit('src.js', 'module.exports = 4\n')
+        git(self.repo, 'update-ref', 'refs/remotes/origin/main', since)
+        git(self.repo, 'reset', '-q', '--hard', 'HEAD~1')
+        tree = self.parent.parent / 'tree'
+        git(self.repo, 'worktree', 'add', '-q', '--detach', str(tree), since)
+        (tree / 'src.js').write_text('module.exports = 5\n')
+        git(tree, 'commit', '-q', '-am', 'detached')
+        graded = git(tree, 'rev-parse', 'HEAD').strip()
+        copy = Path(fields(proof_dir.make(tree, graded, ['grade'], {}, self.parent, since))['copy grade'])
+        self.assertEqual(git(copy, 'rev-parse', 'HEAD').strip(), graded)
+        self.assertEqual(git(copy, 'show', f'{since}:src.js'), 'module.exports = 4\n')
+
+    def test_a_global_transfer_fsck_does_not_refuse_an_old_malformed_commit(self) -> None:
+        # Old repositories hold commits that fsck calls errors, such as a two-digit time zone. A local clone
+        # never checked them; a clone through upload-pack does when transfer.fsckObjects is set globally.
+        tree = git(self.repo, 'write-tree').strip()
+        body = f'tree {tree}\nparent {self.sha}\nauthor A <a@a> 1234567890 +05\ncommitter A <a@a> 1234567890 +0000\n\nold\n'
+        bad = subprocess.run(['git', 'hash-object', '-t', 'commit', '-w', '--literally', '--stdin'], cwd=self.repo,
+                             input=body, capture_output=True, text=True, check=True).stdout.strip()
+        git(self.repo, 'update-ref', 'refs/heads/main', bad)
+        config = self.parent.parent / 'gitconfig'
+        config.write_text('[transfer]\n\tfsckObjects = true\n')
+        with unittest.mock.patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': str(config)}):
+            copy = Path(self.make(sha=bad)['copy grade'])
+        self.assertEqual(git(copy, 'rev-parse', 'HEAD').strip(), bad)
 
     def test_no_hook_of_the_authors_runs(self) -> None:
         ran = self.parent.parent / 'hook-ran'

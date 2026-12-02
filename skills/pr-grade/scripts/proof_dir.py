@@ -17,9 +17,13 @@ The first read's root is the exception: nothing keeps a proof the scan writes, s
 its `proofs` directory holds. Given several roots, as the prep's `remove:` line gives the graders' and the first read's, it removes each one it
 can and exits non-zero naming the ones it refused.
 
-Each copy is a local clone of the repository, checked out detached at the graded commit. Git hardlinks
-a local clone's objects rather than borrowing them, so a reset and `gc` in the author's checkout while
-graders run cannot pull objects out from under a copy. It is not a git worktree, so nothing is registered in the repository:
+Each copy is a clone of the repository, checked out detached at the graded commit. The clone goes through
+`git upload-pack` (`--no-local`) and writes the copy a pack of its own rather than borrowing objects, so a reset
+and `gc` in the author's checkout while graders run cannot pull objects out from under a copy. A local clone
+hardlinks instead and is faster, but it copies object files one at a time, and a repack in the repository, such
+as the `git maintenance` a commit starts, deletes a file between git listing it and copying it, which kills the
+clone. upload-pack carries what branches and tags reach, so `make` then fetches the graded commit and the
+`--since` commit by SHA, for one that only a detached worktree's HEAD reaches. It is not a git worktree, so nothing is registered in the repository:
 a copy left behind is a directory in the temp directory and nothing more, and code that finds its
 repository through git finds the copy, never the author's checkout. A copy holds committed files
 only. No hook runs, submodules are not checked out, and Git LFS files stay pointers.
@@ -213,14 +217,20 @@ def make(repo: Path, sha: str, names: list[str], config: dict, parent: Path, sin
         lines, copies = [f'root: {root}', f'commit: {sha}'], []
         # LFS content would be fetched from a remote; a pointer is enough to read, and no hook of the
         # author's, global or local, runs in a copy.
-        env = {**os.environ, 'GIT_LFS_SKIP_SMUDGE': '1'}
+        env, hooks = {**os.environ, 'GIT_LFS_SKIP_SMUDGE': '1'}, f'core.hooksPath={os.devnull}'
+        # A transfer.fsckObjects the author set globally would refuse an old commit with a malformed header that
+        # the repository already holds, and fetch.fsckObjects overrides it for the clone and the fetch.
+        no_fsck = 'fetch.fsckObjects=false'
         for name in names:
             copy, scratch, proofs = root / name / 'repo', root / name / 'scratch', root / name / 'proofs'
             scratch.mkdir(parents=True)
             (proofs / 'refuted').mkdir(parents=True)
-            git(root, 'clone', '--quiet', '--no-checkout', str(common), str(copy))
-            git(copy, '-c', f'core.hooksPath={os.devnull}', '-c', 'advice.detachedHead=false', 'checkout',
-                '--quiet', '--detach', sha, env=env)
+            git(root, '-c', hooks, '-c', no_fsck, 'clone', '--quiet', '--no-checkout', '--no-local', str(common),
+                str(copy))
+            # Protocol v2 serves a want for any object, so this holds under a protocol.version the author set.
+            git(copy, '-c', hooks, '-c', no_fsck, '-c', 'protocol.version=2', 'fetch', '--quiet', str(common), sha,
+                *([since] if since else []))
+            git(copy, '-c', hooks, '-c', 'advice.detachedHead=false', 'checkout', '--quiet', '--detach', sha, env=env)
             lines += [f'copy {name}: {copy}', f'scratch {name}: {scratch}', f'proofs {name}: {proofs}']
             copies.append(copy)
         lines += link(repo, sha, wanted, 'proofDir' in config, copies, since)
@@ -310,7 +320,8 @@ def main() -> None:
         since = git(repo, 'rev-parse', '--verify', f'{args.since}^{{commit}}').strip() if args.since else None
         print('\n'.join(make(repo, sha, args.names or ['grade'], load_config(repo), Path(tempfile.gettempdir()), since)))
     except subprocess.CalledProcessError as failed:
-        sys.exit(f"{' '.join(failed.cmd[:3])} failed: {(failed.stderr or '').strip() or f'exit {failed.returncode}'}")
+        sys.exit(f"{' '.join(failed.cmd)} failed: "
+                 f"{(failed.stderr or '').strip() or f'exit {failed.returncode}'}")
 
 
 if __name__ == '__main__':

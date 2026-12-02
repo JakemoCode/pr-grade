@@ -7,6 +7,12 @@
 
 Each entry says what changed, where, and why. Under it, **Before** is the old behavior and **Seen on** is the grade that exposed it.
 
+## 0.21.2
+
+- `skills/pr-grade/scripts/grade_block.py`: fixed `cleared_notes` to split a `Verified and clear` item again at each comma before a lens id when that item's own `(` and `)` do not match, and to read a note that opens with `(` and ends the item with `)` as one note, so a lens note holding an unbalanced `(` clears its own lens and the lenses after it. A balanced item is never re-split, and a line that cannot be read still clears nothing.
+  - **Before:** the depth count never came back down after an unbalanced `(`, so every `, L<n>` after it joined the same item, the item failed to parse, and `merge` reported those lenses as unaccounted.
+  - **Seen on:** a grade whose note read `L9 (marker sits above a single-line it( head), L10, L11`.
+
 ## 0.21.1
 
 - `skills/pr-grade/scripts/proof_dir.py`: fixed `make` with a `--no-local` clone, which reads objects through `git upload-pack` and writes each copy a pack of its own, followed by a fetch of the graded commit and the `--since` commit by SHA, so a repack in the graded repository can no longer kill a copy mid-clone and a commit no branch reaches still lands in the copy. Both run with `fetch.fsckObjects` off, so a `transfer.fsckObjects` set globally does not refuse an old commit with a malformed header that the repository already holds. A copy still holds its own objects, so a reset and `gc` in the author's checkout cannot break it. Each copy costs more: on a 387 MiB repository a copy took 1.9 s to clone instead of 0.02 s, five copies 13.9 s instead of 4.4 s with checkout, and each wrote its own 387 MiB pack.

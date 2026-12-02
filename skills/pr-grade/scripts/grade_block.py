@@ -164,19 +164,26 @@ def cleared_notes(text: str) -> dict[str, str]:
     """Each lens a `Verified and clear` value clears, as `verified_lenses` reads it, with the notes that
     follow its id joined by a space, or an empty string for a bare id."""
     items, depth, item = [], 0, ''
-    for ch in text + ',':
+    for ch in text:
         if ch == ',' and depth == 0:
             items.append(item)
             item = ''
             continue
         depth = max(depth + (ch == '(') - (ch == ')'), 0)
         item += ch
+    items.append(item)
+    # A stray `(` keeps the depth up to the end of the line, so its item swallows every lens after it.
+    # Re-split only such an item, at each comma before a lens id. A balanced item is never re-split.
+    items = [part for it in items
+             for part in (re.split(r',\s*(?=L\d+\b)', it) if it.count('(') != it.count(')') else [it])]
     cleared: dict[str, str] = {}
     for item in items:
         rest, found, last = item.strip().rstrip('.'), {}, None
         while rest:
             lead = LEAD_ID.match(rest)
             end = None if lead or not rest.startswith('(') else _note_end(rest)
+            if end is None and rest.startswith('(') and rest.endswith(')'):
+                end = len(rest)  # an unbalanced `(` inside the note: it runs to the item's last `)`
             if lead:
                 last = lead[1]
                 found.setdefault(last, [])

@@ -248,8 +248,16 @@ def make(repo: Path, sha: str, names: list[str], config: dict, parent: Path, sin
 
 
 def proof_roots(roots: list[Path]) -> tuple[Path, ...]:
-    """Those of `roots` that are proof roots now, read before a remove deletes any of them."""
-    return tuple(root for root in roots if not root.is_symlink() and (root / MARKER).is_file())
+    """Those of `roots` that are proof roots now, read before a remove deletes any of them. One that cannot be
+    read is left out, and its own remove refuses it."""
+    found = []
+    for root in roots:
+        try:
+            if not root.is_symlink() and (root / MARKER).is_file():
+                found.append(root)
+        except OSError:
+            continue
+    return tuple(found)
 
 
 def _made_here(root: Path, line: tuple[Path, ...]) -> bool:

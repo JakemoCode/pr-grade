@@ -80,9 +80,11 @@ def _load(name: str):
     return module
 
 
-grade_mode, grade_block, proof_dir, check_then_act, history_replay, ambient, near_miss = (
+grade_mode, grade_block, proof_dir, check_then_act, history_replay, ambient, near_miss, lens_slices = (
     _load(n) for n in ('grade_mode', 'grade_block', 'proof_dir', 'check_then_act', 'history_replay', 'ambient',
-                       'near_miss'))
+                       'near_miss', 'lens_slices'))
+HEADING, fenced_lines, headings = lens_slices.HEADING, lens_slices.fenced_lines, lens_slices.headings
+every_lens_found, lens_pieces = lens_slices.every_lens_found, lens_slices.lens_pieces
 
 # forgesmith-os's groups, which its lens file keeps; L16 joins timing, since it asks about the world around a run.
 DEFAULT_GROUPS = {'correctness': ['L9', 'L10', 'L4', 'L11', 'L15'], 'timing': ['L1', 'L2', 'L7', 'L16'],
@@ -107,35 +109,6 @@ CALLERS_SHOWN = 30
 # the scripts may have none beside it.
 SKILL = HERE.parent
 SKILL_SECTION = re.compile(r'##[ \t]+(\d+)\.[ \t]')
-HEADING = re.compile(r'(#{1,6})[ \t]')
-FENCE = re.compile(r' {0,3}(`{3,}|~{3,})(.*)')
-
-
-def fenced_lines(text: str) -> list[tuple[int, str, bool]]:
-    """Each line with its offset, and whether a code fence holds it, its own opening and closing lines included."""
-    found, fence, offset = [], '', 0
-    for line in text.splitlines(keepends=True):
-        mark = FENCE.match(line)
-        held = bool(fence)
-        if fence:
-            # As CommonMark has it: only a run of the opener's character, as long or longer, with nothing after it.
-            if mark and mark.group(1)[0] == fence[0] and len(mark.group(1)) >= len(fence) and not mark.group(2).strip():
-                fence = ''
-        elif mark and not (mark.group(1)[0] == '`' and '`' in mark.group(2)):
-            # A backtick in the info string makes the line an inline code span, not a fence.
-            fence, held = mark.group(1), True
-        found.append((offset, line, held))
-        offset += len(line)
-    return found
-
-
-def headings(text: str) -> list[tuple[int, int, str]]:
-    """Each Markdown heading outside a code fence, as its offset, its level, and its line: a `# comment` in a
-    fenced shell block is not a heading."""
-    return [(offset, len(heading.group(1)), line) for offset, line, held in fenced_lines(text)
-            if not held and (heading := HEADING.match(line))]
-
-
 # A numbered item at the margin: `1. text`, `**1. text**`, `**1.** text`, or `### 1. text`.
 ITEM = re.compile(r'(#{1,6}[ \t]+)?(\*\*)?(\d{1,3})[.)](\*\*)?[ \t]+(.*)')
 
@@ -246,27 +219,6 @@ def attach(proof_root: Path) -> None:
     else:
         print(f"notice: the first read {meta['firstRead']}")
     print(f"\n===== dispatch =====\n\n{waiting['dispatch']}")
-
-
-def every_lens_found(text: str, pieces: list[tuple[str | None, str]]) -> bool:
-    """Whether the slicer found each lens heading grade_block's lens-id regex reads in `text`. One it missed, such as
-    a heading inside a fence, leaves that lens's text in a piece the slicer cannot name."""
-    return sorted(lens for lens, _ in pieces if lens) == sorted(grade_block.LENS_HEADING.findall(text))
-
-
-def lens_pieces(text: str) -> list[tuple[str | None, str]]:
-    """The text cut into its `### L<n>.` sections, each under its lens id, and the pieces between them under None.
-    A lens section runs to the next heading of its own level or higher, so a `## Ranking` between two lenses
-    belongs to none. Joined back, the pieces are the text."""
-    pieces: list[tuple[str | None, str]] = []
-    lens, start = None, 0
-    for offset, level, line in headings(text):
-        opens = grade_block.LENS_HEADING.match(line)
-        if opens or (lens is not None and level <= 3):
-            pieces.append((lens, text[start:offset]))
-            lens, start = (opens.group(1) if opens else None), offset
-    pieces.append((lens, text[start:]))
-    return [(lens, piece) for lens, piece in pieces if piece]
 
 
 def sliced_lens_file(text: str, held: list[str]) -> str:
@@ -806,7 +758,7 @@ def main() -> None:
     except BaseException:
         try:
             proof_dir.remove(proof_root, drop_proofs=True)
-        except Exception as failed:  # noqa: BLE001
+        except (Exception, SystemExit) as failed:  # noqa: BLE001
             # The interrupt or fault that stopped the prep is the error to show, not a cleanup that could not run.
             print(f'grade_prep: could not remove {proof_root}: {failed}', file=sys.stderr)
         raise

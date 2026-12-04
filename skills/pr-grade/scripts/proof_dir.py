@@ -56,6 +56,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -194,8 +195,9 @@ def sweep(parent: Path, repo: Path, now: float) -> None:
             # A markerless root's own time also covers one a make is creating right now.
             last = max(path.stat().st_mtime for path in [marker if owner is not None else old,
                                                           *old.glob('*/grade.md')])
-        except OSError:
-            # Gone under a concurrent sweep, or unreadable: either way not this call's to remove.
+        except (OSError, UnicodeDecodeError):
+            # Gone under a concurrent sweep, unreadable, or holding a marker that does not decode: either way not
+            # this call's to remove.
             continue
         if now - last > STALE_AFTER:
             shutil.rmtree(old, ignore_errors=True)
@@ -247,9 +249,36 @@ def make(repo: Path, sha: str, names: list[str], config: dict, parent: Path, sin
     return lines
 
 
+def _stat(path: Path, follow: bool = True) -> os.stat_result | None:
+    """`path`'s stat, or None when nothing is there. Any other refusal raises: from Python 3.14 `Path.exists`,
+    `is_file` and `is_symlink` answer False for one, which reads an unreadable root as a missing one."""
+    try:
+        return os.stat(path) if follow else os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def _marked(root: Path) -> bool:
+    """Whether `root` is a proof root: not a link, and holding a marker file. Raises OSError when that cannot be
+    read."""
+    own = _stat(root, follow=False)
+    if own is None or stat.S_ISLNK(own.st_mode):
+        return False
+    marker = _stat(root / MARKER)
+    return marker is not None and stat.S_ISREG(marker.st_mode)
+
+
 def proof_roots(roots: list[Path]) -> tuple[Path, ...]:
-    """Those of `roots` that are proof roots now, read before a remove deletes any of them."""
-    return tuple(root for root in roots if not root.is_symlink() and (root / MARKER).is_file())
+    """Those of `roots` that are proof roots now, read before a remove deletes any of them. One that cannot be
+    read is left out, and its own remove refuses it."""
+    found = []
+    for root in roots:
+        try:
+            if _marked(root):
+                found.append(root)
+        except OSError:
+            continue
+    return tuple(found)
 
 
 def _made_here(root: Path, line: tuple[Path, ...]) -> bool:
@@ -272,15 +301,23 @@ def remove(root: Path, drop_proofs: bool = False, line: tuple[Path, ...] = ()) -
     moves it, so it never holds the root. A root marked scratch keeps none, so it goes whatever
     is under its `proofs/`. A root that no longer exists was removed already when
     `_made_here` says `make` printed it, given the other roots on its `line`: a second run of a remove: line that
-    refused one root finds the others gone. Any other missing path is refused, so a typo never reads as cleaned up."""
-    if not root.exists() and not root.is_symlink() and _made_here(root, line):
+    refused one root finds the others gone. Any other missing path is refused, so a typo never reads as cleaned up.
+    When the system refuses to stat the root or to read its marker, nothing under it is deleted."""
+    try:
+        missing = _stat(root, follow=False) is None
+        marked = not missing and _marked(root)
+        # Bytes: the first line is a path, and one that does not decode must not end the run.
+        written = (root / MARKER).read_bytes().splitlines() if marked else []
+    except OSError as error:
+        sys.exit(f'{root} cannot be read, so nothing was removed: {error}')
+    if missing and _made_here(root, line):
         return f'already removed: {root}'
-    if root.is_symlink() or not (root / MARKER).is_file():
+    if not marked:
         sys.exit(f'{root} holds no {MARKER}, so it is not a proof root; nothing was removed')
     kept = sorted(path for path in root.glob('*/proofs/**/*') if path.is_file() and not path.is_symlink()
                   and path.relative_to(root).parts[2:3] != ('refuted',))
     # Nothing in the grade flow moves a test out of a scratch root, so refusing it would only strand it.
-    scratch = (root / MARKER).read_text().split('\n')[2:3] == [SCRATCH]
+    scratch = written[2:3] == [SCRATCH.encode()]
     if kept and not drop_proofs and not scratch:
         sys.exit('not removed: a grader kept a proof test here that nothing has moved out yet:\n'
                  + '\n'.join(f'  {path}' for path in kept)

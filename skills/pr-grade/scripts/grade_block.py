@@ -80,6 +80,9 @@ def _load(name: str, file: str):
 
 
 grade_mode = _load('_pr_grade_mode', 'grade_mode.py')
+if not (HERE / 'lens_slices.py').is_file():
+    sys.exit(f'grade_block.py needs lens_slices.py beside it, and {HERE} has none: copy it there with the other scripts')
+LENS_HEADING = _load('_pr_grade_lens_slices', 'lens_slices.py').LENS_HEADING
 CONFIG, MODES, load_config, repo_root = grade_mode.CONFIG, grade_mode.MODES, grade_mode.load_config, grade_mode.repo_root
 # What check_then_act.py hands its TypeScript adapter, which names each function with its span.
 TS_ADAPTER = HERE / 'check_then_act_ts.cjs'
@@ -102,7 +105,6 @@ FENCE = re.compile(r'^(`{3,}|~{3,})')
 # A suspect's fence may also open after `Output:` on its line, as in `Output: ```.
 OUTPUT_FENCE = re.compile(r'\bOutput:[ \t]*(`{3,}|~{3,})')
 SURFACE_REFUSED = 'a surface grade is not a pull request grade'
-LENS_HEADING = re.compile(r'(?m)^###[ \t]+(L\d+)\.')
 LENS_ID = re.compile(r'L\d+\b')
 LEAD_ID = re.compile(r'(L\d+)\b[ \t]*')
 # The lens ids before the one note of an item whose parentheses do not match.

@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import codecs
+import locale
 import os
 import subprocess
 import sys
@@ -112,6 +114,8 @@ class UndecodableMarkerTest(RemoveCase):
         self.assertEqual(run.returncode, 1, run.stdout)
         self.assertIn('a grader kept a proof test here', run.stderr)
 
+    @unittest.skipUnless(codecs.lookup(locale.getpreferredencoding(False)).name == 'utf-8',
+                         'every byte decodes in this locale')
     def test_the_sweep_leaves_a_root_whose_marker_it_cannot_decode(self) -> None:
         damaged = self.live('pr-grade-proof-byte1234', b'repo\xe9\nsha\n')
         proof_dir.sweep(self.base, self.base / 'repo', 10 ** 12)

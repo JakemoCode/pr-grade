@@ -7,6 +7,23 @@
 
 Each entry says what changed, where, and why. Under it, **Before** is the old behavior and **Seen on** is the grade that exposed it.
 
+## 0.21.7
+
+A stat the system refuses now keeps what it guards on every Python version: `make`'s sweep leaves the root, `remove` refuses with nothing removed, and the ambient sweep writes no stray there. Each probe whose False answer led to a deletion reads through one helper that raises on a refusal.
+
+- `skills/pr-grade/scripts/grade_mode.py`: added `stat_or_none`, which returns None only for a missing path or a name no file can have, and raises on any other refusal, for `proof_dir.py` and `ambient.py` to probe through before a delete.
+  - **Before:** each script probed with `Path.exists`, `is_file`, `is_dir`, `is_symlink` or `glob`, which from Python 3.14 answer False or yield nothing for a refused stat, and `glob` does so on every version for a directory it cannot list.
+  - **Seen on:** the 0.21.6 re-grade, which named the sweep and `remove`.
+- `skills/pr-grade/scripts/proof_dir.py`: changed `sweep` to read a root, its marker, the marker's repository and each grader's `grade.md` through `stat_or_none`, and to list each root with `os.scandir`, so a refusal at any of them leaves the root.
+  - **Before:** on 3.14, an idle root of another repository that still exists was deleted when its marker refused a stat, since it read as markerless, or when that repository's directory refused one, since it read as gone. On every version, a report in a grader directory the sweep could not list did not count as activity.
+  - **Seen on:** the 0.21.6 re-grade; reproduced with a macOS ACL that denies `readattr` on the marker, under 3.14.
+- `skills/pr-grade/scripts/proof_dir.py`: added `kept_proofs`, which `remove` now calls inside its read of the root, to walk each `<name>/proofs/` with `os.scandir` and `stat_or_none`, raising when a directory cannot be listed or an entry's stat is refused, so `remove` refuses with `cannot be read, so nothing was removed`.
+  - **Before:** `remove` found kept proofs with `glob` and `is_file`, so on 3.14 a kept proof that refused a stat was not counted and `rmtree` deleted it, and on 3.9 and 3.12 the same proof stopped the remove with `not fully removed` though nothing was removed. A root of mode 0300, which can be entered but not listed, got `not fully removed` on every version, though `rmtree` had removed nothing.
+  - **Seen on:** the 0.21.6 re-grade.
+- `skills/pr-grade/scripts/ambient.py`: changed `_write_strays` to skip a path where `stat_or_none` finds anything, a link included, and to raise on a refused stat, which costs that row `could not run`.
+  - **Before:** a file that refused a stat on 3.14, or a dangling link on any version, read as nothing there, so the row wrote the stray over it or through the link, and the cleanup deleted the file or the link from the proof copy.
+  - **Seen on:** this release's audit of every probe that guards a delete.
+
 ## 0.21.6
 
 `proof_dir.py remove` refuses a root whose stat or marker read is refused, says nothing under it was removed, and removes the rest, and the lens-file slicer is a module of its own that an outside script can import.

@@ -48,6 +48,7 @@ import argparse
 import fnmatch
 import importlib.util
 import json
+import os
 import posixpath
 import re
 import shutil
@@ -95,6 +96,16 @@ NO_ORDINARY = (f'notice: no `ordinary` key in {CONFIG}, so unclassified code rai
 
 def _git(root: Path, *args: str) -> str:
     return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, check=True).stdout
+
+
+def stat_or_none(path: Path, follow: bool = True) -> os.stat_result | None:
+    """`path`'s stat, or None when nothing is there or no file can have its name, such as one holding a NUL. Any
+    other refusal raises. From Python 3.14 `Path.exists`, `is_file`, `is_dir` and `is_symlink` answer False for one,
+    so a probe whose False answer leads to a deletion reads through this instead."""
+    try:
+        return os.stat(path) if follow else os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return None
 
 
 def repo_root(start: Path | None = None) -> Path:

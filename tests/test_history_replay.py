@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -249,8 +250,9 @@ class ReportTest(unittest.TestCase):
 
     def test_a_bad_pattern_stops_its_format_not_the_grade(self) -> None:
         out = self.report(fmt(records='(?P<kind>'), fmt(name='second', records=None))
-        self.assertTrue(any(line.startswith('The replay stopped, so this format is not replayed: error:')
-                            for line in out), out)
+        # re.error is the runtime's name for the class: `error` up to Python 3.13, `PatternError` from 3.14.
+        self.assertIn('The replay stopped, so this format is not replayed: '
+                      f'{re.error.__name__}: missing ), unterminated subpattern at position 0', out)
         self.assertIn('### second (reader: fmt/reader.py)', out)
 
     def test_formats_that_is_not_a_list_is_a_note(self) -> None:

@@ -758,7 +758,7 @@ def main() -> None:
     except BaseException:
         try:
             proof_dir.remove(proof_root, drop_proofs=True)
-        except Exception as failed:  # noqa: BLE001
+        except (Exception, SystemExit) as failed:  # noqa: BLE001
             # The interrupt or fault that stopped the prep is the error to show, not a cleanup that could not run.
             print(f'grade_prep: could not remove {proof_root}: {failed}', file=sys.stderr)
         raise

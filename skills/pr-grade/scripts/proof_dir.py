@@ -302,7 +302,7 @@ def remove(root: Path, drop_proofs: bool = False, line: tuple[Path, ...] = ()) -
     is under its `proofs/`. A root that no longer exists was removed already when
     `_made_here` says `make` printed it, given the other roots on its `line`: a second run of a remove: line that
     refused one root finds the others gone. Any other missing path is refused, so a typo never reads as cleaned up.
-    A root that cannot be read is refused before anything under it is deleted."""
+    A root whose stat or marker read is refused is refused before anything under it is deleted."""
     try:
         missing = _stat(root, follow=False) is None
         marked = not missing and _marked(root)

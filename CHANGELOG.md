@@ -9,11 +9,20 @@ Each entry says what changed, where, and why. Under it, **Before** is the old be
 
 ## 0.21.6
 
-`proof_dir.py remove` refuses a root under an unreadable parent and removes the rest, and the lens-file slicer is a module of its own that an outside script can import.
+`proof_dir.py remove` refuses a root it cannot read, says nothing under it was removed, and removes the rest, and the lens-file slicer is a module of its own that an outside script can import.
 
 - `skills/pr-grade/scripts/proof_dir.py`: fixed `proof_roots` to leave out a root whose probe raises `OSError`, so that root's own `remove` refuses it and the others on the line are removed.
   - **Before:** since 0.20.1, on Python 3.9 and 3.12, a root under an unreadable parent, such as a mode 000 directory, raised a `PermissionError` traceback before the per-root loop, so `remove` deleted nothing, a valid root named after it included.
   - **Seen on:** reading `main`, which calls `proof_roots` outside the loop's `except OSError`.
+- `skills/pr-grade/scripts/proof_dir.py`: changed `remove` and `proof_roots` to stat a root and its marker with `os.stat` and `os.lstat`, taking only a missing path as missing, so a root that cannot be read is refused with `cannot be read, so nothing was removed` on every Python version.
+  - **Before:** on 3.9 and 3.12 the refusal said `not fully removed` though nothing was touched. On 3.14, where `Path`'s probes answer False for a refused call, it said the root held no marker, and a root in the temp directory that a macOS ACL denied `readattr` printed `already removed`, exited 0 and stayed on disk.
+  - **Seen on:** this release's own grade.
+- `skills/pr-grade/scripts/proof_dir.py`: changed `remove` to read the marker's third line as bytes, and `sweep` to skip a root whose marker does not decode, so neither ends in a traceback.
+  - **Before:** a marker that was not UTF-8 raised `UnicodeDecodeError`: `remove` left that root and every one after it, and `make`'s sweep stopped the make.
+  - **Seen on:** this release's own grade for `remove`; the sweep reads the same marker.
+- `skills/pr-grade/scripts/grade_block.py`: added a check for `lens_slices.py` before loading it, so a copy of the scripts without it exits with a message naming the file to copy.
+  - **Before:** such a copy ended in a `FileNotFoundError` traceback.
+  - **Seen on:** this release's own grade.
 - `skills/pr-grade/scripts/lens_slices.py`: added the module, holding `headings`, `lens_pieces`, `every_lens_found`, `fenced_lines` and `LENS_HEADING`, moved from `grade_prep.py` and `grade_block.py`. It imports nothing from the plugin. A repository that vendors the scripts needs this file beside `grade_block.py`.
   - **Before:** reaching the slicer meant loading `grade_prep.py`, which loads `check_then_act.py`, which imports `grade_mode` by bare name, so a caller that had already imported its own `grade_mode` got an ImportError.
   - **Seen on:** importing `grade_prep` from a script outside the plugin.

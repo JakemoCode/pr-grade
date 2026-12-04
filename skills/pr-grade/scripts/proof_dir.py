@@ -67,7 +67,7 @@ _spec = importlib.util.spec_from_file_location('_pr_grade_mode', Path(__file__).
 grade_mode = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = grade_mode
 _spec.loader.exec_module(grade_mode)
-load_config, repo_root = grade_mode.load_config, grade_mode.repo_root
+load_config, repo_root, stat_or_none = grade_mode.load_config, grade_mode.repo_root, grade_mode.stat_or_none
 
 PREFIX = 'pr-grade-proof-'
 MARKER = '.pr-grade-proof'
@@ -183,18 +183,23 @@ def sweep(parent: Path, repo: Path, now: float) -> None:
     coordinator had not merged yet. A root another repository made is that repository's to sweep while
     it exists. One whose repository is gone, such as a removed worktree, or one with no marker, which a
     grader's late report makes after the root was removed, no other make would ever reach, so it is
-    swept here once idle."""
+    swept here once idle. Every probe goes through `stat_or_none`, so a stat the system refuses keeps the root
+    rather than reading as a missing marker, a missing repository, or no report."""
     for old in parent.glob(PREFIX + '*'):
         marker = old / MARKER
         try:
-            if old.is_symlink():
+            own = stat_or_none(old, follow=False)
+            if own is None or not stat.S_ISDIR(own.st_mode):
                 continue
-            owner = marker.read_text().split('\n', 1)[0] if marker.is_file() else None
-            if owner is not None and owner != str(repo) and Path(owner).is_dir():
-                continue
+            found = stat_or_none(marker)
+            owner = marker.read_text().split('\n', 1)[0] if found and stat.S_ISREG(found.st_mode) else None
+            if owner is not None and owner != str(repo):
+                home = stat_or_none(Path(owner))
+                if home is not None and stat.S_ISDIR(home.st_mode):
+                    continue
+            reports = [stat_or_none(name / 'grade.md') for name in _entries(old)]
             # A markerless root's own time also covers one a make is creating right now.
-            last = max(path.stat().st_mtime for path in [marker if owner is not None else old,
-                                                          *old.glob('*/grade.md')])
+            last = max([(found if owner is not None else own).st_mtime, *(r.st_mtime for r in reports if r)])
         except (OSError, UnicodeDecodeError):
             # Gone under a concurrent sweep, unreadable, or holding a marker that does not decode: either way not
             # this call's to remove.
@@ -249,22 +254,43 @@ def make(repo: Path, sha: str, names: list[str], config: dict, parent: Path, sin
     return lines
 
 
-def _stat(path: Path, follow: bool = True) -> os.stat_result | None:
-    """`path`'s stat, or None when nothing is there. Any other refusal raises: from Python 3.14 `Path.exists`,
-    `is_file` and `is_symlink` answer False for one, which reads an unreadable root as a missing one."""
-    try:
-        return os.stat(path) if follow else os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return None
+def _entries(path: Path) -> list[Path]:
+    """The paths in the directory `path`. Raises OSError when it cannot be listed, where `Path.glob` yields nothing."""
+    with os.scandir(path) as found:
+        return sorted(Path(entry.path) for entry in found)
+
+
+def _is_dir(path: Path) -> bool:
+    """Whether `path` is a directory and not a link. Raises OSError when its stat is refused."""
+    found = stat_or_none(path, follow=False)
+    return found is not None and stat.S_ISDIR(found.st_mode)
+
+
+def kept_proofs(root: Path) -> list[Path]:
+    """The proof tests graders kept in `root`: each file under a `<name>/proofs/` and outside its `refuted/`, with a
+    link neither counted nor followed. Raises OSError when a directory on the way cannot be listed or a stat is
+    refused, since a test that cannot be seen cannot be shown not to be there."""
+    kept, todo = [], []
+    for name in _entries(root):
+        if _is_dir(name) and _is_dir(name / 'proofs'):
+            todo += [path for path in _entries(name / 'proofs') if path.name != 'refuted']
+    while todo:
+        path = todo.pop()
+        found = stat_or_none(path, follow=False)
+        if found is not None and stat.S_ISDIR(found.st_mode):
+            todo += _entries(path)
+        elif found is not None and stat.S_ISREG(found.st_mode):
+            kept.append(path)
+    return sorted(kept)
 
 
 def _marked(root: Path) -> bool:
     """Whether `root` is a proof root: not a link, and holding a marker file. Raises OSError when that cannot be
     read."""
-    own = _stat(root, follow=False)
+    own = stat_or_none(root, follow=False)
     if own is None or stat.S_ISLNK(own.st_mode):
         return False
-    marker = _stat(root / MARKER)
+    marker = stat_or_none(root / MARKER)
     return marker is not None and stat.S_ISREG(marker.st_mode)
 
 
@@ -302,20 +328,20 @@ def remove(root: Path, drop_proofs: bool = False, line: tuple[Path, ...] = ()) -
     is under its `proofs/`. A root that no longer exists was removed already when
     `_made_here` says `make` printed it, given the other roots on its `line`: a second run of a remove: line that
     refused one root finds the others gone. Any other missing path is refused, so a typo never reads as cleaned up.
-    When the system refuses to stat the root or to read its marker, nothing under it is deleted."""
+    When the system refuses to stat the root, to read its marker, to list a directory `kept_proofs` walks, or to stat
+    an entry in one, nothing under it is deleted."""
     try:
-        missing = _stat(root, follow=False) is None
+        missing = stat_or_none(root, follow=False) is None
         marked = not missing and _marked(root)
         # Bytes: the first line is a path, and one that does not decode must not end the run.
         written = (root / MARKER).read_bytes().splitlines() if marked else []
+        kept = kept_proofs(root) if marked else []
     except OSError as error:
         sys.exit(f'{root} cannot be read, so nothing was removed: {error}')
     if missing and _made_here(root, line):
         return f'already removed: {root}'
     if not marked:
         sys.exit(f'{root} holds no {MARKER}, so it is not a proof root; nothing was removed')
-    kept = sorted(path for path in root.glob('*/proofs/**/*') if path.is_file() and not path.is_symlink()
-                  and path.relative_to(root).parts[2:3] != ('refuted',))
     # Nothing in the grade flow moves a test out of a scratch root, so refusing it would only strand it.
     scratch = written[2:3] == [SCRATCH.encode()]
     if kept and not drop_proofs and not scratch:

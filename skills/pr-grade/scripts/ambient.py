@@ -352,10 +352,11 @@ def _unlink(path: Path) -> bool:
 
 def _write_strays(copy: Path, dirs: list[str], name: str, content: bytes, made: list[Path]) -> None:
     """Writes one stray per directory, appending each to `made` as it lands, so a failure partway leaves
-    the caller holding what to remove."""
+    the caller holding what to remove. Only a path where nothing is, a link included, gets one: a refused stat
+    raises rather than reading as nothing there, since the caller deletes each stray it was handed."""
     for d in dirs:
         target = copy / d / name
-        if target.exists():
+        if grade_mode.stat_or_none(target, follow=False) is not None:
             continue
         target.write_bytes(content)
         made.append(target)

@@ -80,6 +80,8 @@ def _load(name: str, file: str):
 
 
 grade_mode = _load('_pr_grade_mode', 'grade_mode.py')
+if not (HERE / 'lens_slices.py').is_file():
+    sys.exit(f'grade_block.py needs lens_slices.py beside it, and {HERE} has none: copy it there with the other scripts')
 LENS_HEADING = _load('_pr_grade_lens_slices', 'lens_slices.py').LENS_HEADING
 CONFIG, MODES, load_config, repo_root = grade_mode.CONFIG, grade_mode.MODES, grade_mode.load_config, grade_mode.repo_root
 # What check_then_act.py hands its TypeScript adapter, which names each function with its span.

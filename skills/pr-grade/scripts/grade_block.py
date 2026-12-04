@@ -31,7 +31,8 @@ key is set. The config and the lens file are read from the PR's base branch, so 
 rules it is checked against.
 
 `merge` reads the report each grader wrote under the root grade_prep.py printed, or the one `--report`
-gives for a group whose grader replied without writing its file. It prints where every lens ended
+gives for a group whose grader replied without writing its file. A report whose `Verified and clear` holds a
+line that is not lens entries clears nothing, as `cleared_field` reads it. It prints where every lens ended
 (clear, not applicable, a finding, an open claim, or unaccounted), the findings with any two at one line
 flagged, the lowest score the rules allow, what it leaves to the coordinator's judgment, and the whole
 block, each finding below the fields with the lines its grader wrote under it and its `Proof test:` at
@@ -265,6 +266,33 @@ def cleared_notes(text: str) -> dict[str, str]:
         for lens, notes in found.items():
             cleared[lens] = ' '.join(note for note in (cleared.get(lens, ''), *notes) if note)
     return cleared
+
+
+def _not_lens_entries(item: str) -> bool:
+    """Whether an item of a `Verified and clear` line is something other than lens entries: it opens with no lens
+    id, or its parentheses balance and words stand outside its notes, as in `L2 not applicable`. An item whose
+    parentheses do not balance opens with a lens id and holds a stray paren, which `cleared_notes` reads alone."""
+    rest = item.rstrip('.')
+    return not LEAD_ID.match(rest) or (_balanced(rest) and not cleared_notes(rest))
+
+
+def cleared_field(lines: list[str]) -> dict[str, str] | None:
+    """Each lens a report's `Verified and clear` lines clear, with its notes, or None when any line holds an item that
+    is not lens entries. A line is lens entries, a list bullet before them allowed, or `none`. A remark such as `not
+    applicable:` can change what the lines beside it mean, and no rule tells a remark from a verdict, so one voids
+    every line of the field rather than being skipped."""
+    stripped = [BULLET.sub('', line) for line in lines]
+    if any(_not_lens_entries(item) for line in stripped if line.lower().rstrip('.') != 'none'
+           for item in clear_items(line) if item):
+        return None
+    # Each line reads on its own, so a stray `(` on one line leaves the next line's lenses whole. Each item's notes
+    # are balanced apart, so one stray rewrites no other note; `cleared_notes` splits an item into itself again.
+    verified: dict[str, str] = {}
+    for line in clear_lines(lines):
+        for item in clear_items(line):
+            for lens, note in cleared_notes(item).items():
+                verified[lens] = ' '.join(n for n in (verified.get(lens, ''), _as_balanced(note)) if n)
+    return verified
 
 
 def parse(body: str) -> dict[str, str] | None:
@@ -628,13 +656,8 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                     status[lens] = f'open claim from {group}'
         outside += [f'{group}: {item}' for item in fields.get('Outside my lenses', [])
                     if item.lower().rstrip('.') != 'none']
-        # Each line reads on its own, so a stray `(` on one line leaves the next line's lenses whole. Each item's notes
-        # are balanced apart, so one stray rewrites no other note; `cleared_notes` splits an item into itself again.
-        verified: dict[str, str] = {}
-        for line in clear_lines(fields.get('Verified and clear', [])):
-            for item in clear_items(line):
-                for lens, note in cleared_notes(item).items():
-                    verified[lens] = ' '.join(n for n in (verified.get(lens, ''), _as_balanced(note)) if n)
+        # A field `cleared_field` refuses clears nothing, so each lens its grader holds reads unaccounted.
+        verified = cleared_field(fields.get('Verified and clear', [])) or {}
         for lens in held:
             status.setdefault(lens, 'clear' if lens in verified else f'unaccounted: ask {group} which')
             notes[lens] = verified.get(lens, '')

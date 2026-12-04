@@ -9,13 +9,13 @@ Each entry says what changed, where, and why. Under it, **Before** is the old be
 
 ## 0.21.6
 
-`proof_dir.py remove` refuses a root it cannot read and removes the rest, and the lens-file slicer is a module of its own that an outside script can import.
+`proof_dir.py remove` refuses a root under an unreadable parent and removes the rest, and the lens-file slicer is a module of its own that an outside script can import.
 
 - `skills/pr-grade/scripts/proof_dir.py`: fixed `proof_roots` to leave out a root whose probe raises `OSError`, so that root's own `remove` refuses it and the others on the line are removed.
-  - **Before:** since 0.20.1, a root under an unreadable parent, such as a mode 000 directory, raised a `PermissionError` traceback before the per-root loop, so `remove` deleted nothing, a valid root named after it included.
+  - **Before:** since 0.20.1, on Python 3.9 and 3.12, a root under an unreadable parent, such as a mode 000 directory, raised a `PermissionError` traceback before the per-root loop, so `remove` deleted nothing, a valid root named after it included.
   - **Seen on:** reading `main`, which calls `proof_roots` outside the loop's `except OSError`.
 - `skills/pr-grade/scripts/lens_slices.py`: added the module, holding `headings`, `lens_pieces`, `every_lens_found`, `fenced_lines` and `LENS_HEADING`, moved from `grade_prep.py` and `grade_block.py`. It imports nothing from the plugin. A repository that vendors the scripts needs this file beside `grade_block.py`.
-  - **Before:** reaching the slicer meant loading `grade_prep.py`, which loads `check_then_act.py`, which imports `grade_mode` by bare name, so a caller with its own `grade_mode` on `sys.path` got an ImportError.
+  - **Before:** reaching the slicer meant loading `grade_prep.py`, which loads `check_then_act.py`, which imports `grade_mode` by bare name, so a caller that had already imported its own `grade_mode` got an ImportError.
   - **Seen on:** importing `grade_prep` from a script outside the plugin.
 - `skills/pr-grade/scripts/grade_prep.py`, `skills/pr-grade/scripts/grade_block.py`: changed both to load the moved names from `lens_slices.py` by path. Slicing and the required lenses do not change.
   - **Before:** each file defined its part.

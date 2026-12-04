@@ -170,9 +170,11 @@ class ReportTest(unittest.TestCase):
         lens_line = re.search(r'(?m)^L<k>: (.*)$', block).group(1)
         self.assertIn('only for a lens with a finding, a suspect, or a `Could not verify` item', lens_line)
         self.assertNotIn('for each lens you hold', lens_line)
-        verified = re.search(r'(?m)^Verified and clear: (.*)$', block).group(1)
-        self.assertIn('the strongest input you tried', verified)
-        self.assertIn('one per line with no bullet', verified)
+        # The heading line holds nothing a grader could copy as prose: ForgeSmith-OS issue #2673.
+        self.assertRegex(block, r'(?m)^Verified and clear:\n<lens id> \(<that input')
+        report = section(AGENT, 'Report')
+        self.assertIn('on its own line, its id first and no bullet', report)
+        self.assertIn('the `Verified and clear:` line included, is a lens entry', report)
         self.assertIn('the strongest input you tried', section(AGENT, 'Work'))
         self.assertIn('`Verified and clear`', section(LENSES, '3. The fourteen lenses'))
 

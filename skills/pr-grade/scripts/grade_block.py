@@ -268,29 +268,24 @@ def cleared_notes(text: str) -> dict[str, str]:
     return cleared
 
 
-def _not_lens_entries(item: str) -> bool:
-    """Whether an item of a `Verified and clear` line is something other than lens entries: it opens with no lens
-    id, or its parentheses balance and words stand outside its notes, as in `L2 not applicable`. An item whose
-    parentheses do not balance opens with a lens id and holds a stray paren, which `cleared_notes` reads alone."""
-    rest = item.rstrip('.')
-    return not LEAD_ID.match(rest) or (_balanced(rest) and not cleared_notes(rest))
-
-
 def cleared_field(lines: list[str]) -> dict[str, str] | None:
-    """Each lens a report's `Verified and clear` lines clear, with its notes, or None when any line holds an item that
-    is not lens entries. A line is lens entries, a list bullet before them allowed, or `none`. A remark such as `not
-    applicable:` can change what the lines beside it mean, and no rule tells a remark from a verdict, so one voids
-    every line of the field rather than being skipped."""
-    stripped = [BULLET.sub('', line) for line in lines]
-    if any(_not_lens_entries(item) for line in stripped if line.lower().rstrip('.') != 'none'
-           for item in clear_items(line) if item):
-        return None
-    # Each line reads on its own, so a stray `(` on one line leaves the next line's lenses whole. Each item's notes
-    # are balanced apart, so one stray rewrites no other note; `cleared_notes` splits an item into itself again.
+    """Each lens a report's `Verified and clear` lines clear, with its notes, or None when any item of any line is not
+    lens entries: an item that opens with no lens id, or one `cleared_notes` cannot read whole. A line is lens entries,
+    a list bullet before them allowed, or `none`. A remark such as `not applicable:` can change what the lines beside
+    it mean, and no rule tells a remark from a verdict, so one voids every line of the field rather than being
+    skipped. A note with a stray paren reads whole only as lens ids before one note that ends its item, so any other
+    stray, the tail of a wrapped note included, voids the field too: its own line already left a lens unaccounted.
+    Each item's notes are balanced apart, so one stray rewrites no other note."""
     verified: dict[str, str] = {}
-    for line in clear_lines(lines):
-        for item in clear_items(line):
-            for lens, note in cleared_notes(item).items():
+    for line in lines:
+        line = BULLET.sub('', line)
+        if line.lower().rstrip('.') == 'none':
+            continue
+        for item in filter(None, clear_items(line)):
+            notes = cleared_notes(item) if LEAD_ID.match(item) else {}
+            if not notes:
+                return None
+            for lens, note in notes.items():
                 verified[lens] = ' '.join(n for n in (verified.get(lens, ''), _as_balanced(note)) if n)
     return verified
 

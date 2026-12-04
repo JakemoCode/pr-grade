@@ -696,12 +696,12 @@ class MergeTest(unittest.TestCase):
                 self.assertIn('L1  unaccounted: ask timing which', merged)
                 self.assertIn('L2  unaccounted: ask timing which', merged)
 
-    def test_a_line_below_a_wrapped_notes_tail_still_clears(self) -> None:
+    def test_a_wrapped_notes_tail_that_opens_with_a_lens_id_voids_the_field(self) -> None:
         self.write('timing', report('5/5', '\nL2 (raced two writers, the one on the\nL1 (timing) path lost)\n'
                                            'L1 (walked 6 callers)'))
         self.write('reach', report('5/5', 'L3'))
         merged = self.merged()
-        self.assertIn('L1  clear', merged)
+        self.assertIn('L1  unaccounted: ask timing which', merged)
         self.assertIn('L2  unaccounted: ask timing which', merged)
 
     def test_a_wrapped_notes_tail_that_opens_with_no_lens_id_voids_the_field(self) -> None:
@@ -711,14 +711,16 @@ class MergeTest(unittest.TestCase):
         self.assertIn('L1  unaccounted: ask timing which', merged)
         self.assertIn('L2  unaccounted: ask timing which', merged)
 
-    def test_a_stray_open_paren_keeps_to_its_own_line(self) -> None:
+    def test_a_stray_open_paren_that_is_not_one_note_voids_the_field(self) -> None:
+        # Its own lens was unaccounted already, so voiding the field moves no floor; it widens what the coordinator
+        # asks, and a remark such as `L1 (everything above is a quick look( not verified` can no longer hide in it.
         for first in ('L1 (walked f( callers),', 'L1 (walked f( callers) clean', 'L1 (walked 6 callers'):
             with self.subTest(first=first):
                 self.write('timing', report('5/5', f'\n{first}\nL2'))
                 self.write('reach', report('5/5', 'L3'))
                 merged = self.merged()
                 self.assertIn('L1  unaccounted: ask timing which', merged)
-                self.assertIn('L2  clear', merged)
+                self.assertIn('L2  unaccounted: ask timing which', merged)
 
     def test_each_note_on_one_line_is_balanced_alone(self) -> None:
         self.write('timing', report('5/5', '\nL1 (a), L1 (b( c)\nL2'))

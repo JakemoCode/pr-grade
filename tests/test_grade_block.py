@@ -579,10 +579,15 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(floor(self.block()), '3/5')
 
     def test_a_possessive_under_verified_does_not_join_the_lens_above(self) -> None:
-        self.write('timing', report('5/5', 'L1 (proved by test_x)\n    L2 (no await)\n'
-                                                "    L2's pool checked by hand"))
+        text = report('5/5', 'L1 (proved by test_x)\n    L2 (no await)\n' "    L2's pool checked by hand")
+        self.assertEqual(grade_block.read_report(text)['fields']['Verified and clear'],
+                         ['L1 (proved by test_x)', 'L2 (no await)', "L2's pool checked by hand"])
+        # On a line of its own the remark is not lens entries, so it voids the field.
+        self.write('timing', text)
         self.write('reach', report('5/5', 'L3'))
-        self.assertEqual(self.block()['Verified and clear'], 'L1 (proved by test_x), L2 (no await), L3')
+        merged = self.merged()
+        self.assertIn('L1  unaccounted: ask timing which', merged)
+        self.assertIn('L2  unaccounted: ask timing which', merged)
 
     def test_one_lens_per_line_with_notes_clears_each(self) -> None:
         self.write('timing', report('5/5', '\nL1 (proved by test_x)\nL2 (no await)'))
@@ -691,21 +696,31 @@ class MergeTest(unittest.TestCase):
                 self.assertIn('L1  unaccounted: ask timing which', merged)
                 self.assertIn('L2  unaccounted: ask timing which', merged)
 
-    def test_a_line_below_a_wrapped_notes_tail_still_clears(self) -> None:
+    def test_a_wrapped_notes_tail_that_opens_with_a_lens_id_voids_the_field(self) -> None:
+        self.write('timing', report('5/5', '\nL2 (raced two writers, the one on the\nL1 (timing) path lost)\n'
+                                           'L1 (walked 6 callers)'))
+        self.write('reach', report('5/5', 'L3'))
+        merged = self.merged()
+        self.assertIn('L1  unaccounted: ask timing which', merged)
+        self.assertIn('L2  unaccounted: ask timing which', merged)
+
+    def test_a_wrapped_notes_tail_that_opens_with_no_lens_id_voids_the_field(self) -> None:
         self.write('timing', report('5/5', '\nL2 (raced two\nwriters at line 40)\nL1 (walked 6 callers)'))
         self.write('reach', report('5/5', 'L3'))
         merged = self.merged()
-        self.assertIn('L1  clear', merged)
+        self.assertIn('L1  unaccounted: ask timing which', merged)
         self.assertIn('L2  unaccounted: ask timing which', merged)
 
-    def test_a_stray_open_paren_keeps_to_its_own_line(self) -> None:
+    def test_a_stray_open_paren_that_is_not_one_note_voids_the_field(self) -> None:
+        # Its own lens was unaccounted already, so voiding the field moves no floor; it widens what the coordinator
+        # asks, and a remark such as `L1 (everything above is a quick look( not verified` can no longer hide in it.
         for first in ('L1 (walked f( callers),', 'L1 (walked f( callers) clean', 'L1 (walked 6 callers'):
             with self.subTest(first=first):
                 self.write('timing', report('5/5', f'\n{first}\nL2'))
                 self.write('reach', report('5/5', 'L3'))
                 merged = self.merged()
                 self.assertIn('L1  unaccounted: ask timing which', merged)
-                self.assertIn('L2  clear', merged)
+                self.assertIn('L2  unaccounted: ask timing which', merged)
 
     def test_each_note_on_one_line_is_balanced_alone(self) -> None:
         self.write('timing', report('5/5', '\nL1 (a), L1 (b( c)\nL2'))
@@ -735,6 +750,35 @@ class MergeTest(unittest.TestCase):
         self.write('timing', report('5/5', 'L1, L2 not applicable'))
         self.write('reach', report('5/5', 'L3'))
         self.assertIn('L2  unaccounted: ask timing which', self.merged())
+
+    def test_a_line_that_is_not_lens_entries_leaves_every_lens_unaccounted(self) -> None:
+        # ForgeSmith-OS issue #2673: a sentence on the heading line read as nothing, the lens lines below it as
+        # clear, and the merge printed 5/5. No rule tells a remark from a verdict, so any such line voids the field.
+        for value in ('nothing on this line; the lens notes follow.\nL1 (walked 6 callers)\nL2 (two writers at line 40)',
+                      '\nCorrectness (walked every hunk).\nL1 (walked 6 callers)\nL2 (two writers at line 40)',
+                      '\nnot applicable:\nL2 (two writers at line 40)\nL1 (walked 6 callers)',
+                      '\nl1 (walked 6 callers)\nL2 (two writers at line 40)',
+                      '\nLens 1 (walked 6 callers)\nL2 (two writers at line 40)',
+                      '\nL1 (walked 6 callers)\nL2 (two writers at line 40)\n- every lens above was a quick look',
+                      'L1 (walked 6 callers), and L2 by the same walk',
+                      'L1, L2 not applicable',
+                      '\nL1 (walked 6 callers) and nothing else\nL2'):
+            with self.subTest(value=value):
+                self.write('timing', report('5/5', value))
+                self.write('reach', report('5/5', 'L3'))
+                merged = self.merged()
+                self.assertIn('L1  unaccounted: ask timing which', merged)
+                self.assertIn('L2  unaccounted: ask timing which', merged)
+                self.assertIn('L3  clear', merged)
+                self.assertEqual(floor(grade_block.parse(merged)), '2/5')
+
+    def test_cleared_field_reads_lens_entries_and_refuses_anything_else(self) -> None:
+        self.assertEqual(grade_block.cleared_field(['L1 (walked 6 callers)', '- L2', 'L3 L4 (both raced)']),
+                         {'L1': '(walked 6 callers)', 'L2': '', 'L3': '', 'L4': '(both raced)'})
+        self.assertEqual(grade_block.cleared_field(['none']), {})
+        self.assertEqual(grade_block.cleared_field([]), {})
+        self.assertIsNone(grade_block.cleared_field(['nothing on this line; the lens notes follow.', 'L1 (a)']))
+        self.assertIsNone(grade_block.cleared_field(['L1 (a)', 'Lens 2 (b)']))
 
     def test_lenses_in_one_item_are_each_clear(self) -> None:
         self.write('timing', report('5/5', 'L1 L2'))

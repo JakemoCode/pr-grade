@@ -7,6 +7,20 @@
 
 Each entry says what changed, where, and why. Under it, **Before** is the old behavior and **Seen on** is the grade that exposed it.
 
+## 0.21.5
+
+A grader's `Verified and clear` field now holds lens entries and nothing else. A line holding a sentence, a heading, a lens named any other way, or a stray paren outside one closing note makes the merge read every lens that grader holds as unaccounted, and its floor drops to 2/5.
+
+- `skills/pr-grade/scripts/grade_block.py`: added `cleared_field(lines)`, which `merge` now calls, to read a report's `Verified and clear` lines as lens entries and return None when any item opens with no lens id or is one `cleared_notes` cannot read whole, so a remark voids the field instead of being skipped. A bare `none` still clears nothing, and a note with a stray paren still clears its lens when it is the one note that ends its line. A consumer that vendors this file, such as ForgeSmith-OS's `scripts/trim_report.py`, can call `cleared_field` in place of its own `clear_lines`, `clear_items` and `cleared_notes` loop to read the field the way the merge does.
+  - **Before:** `nothing on this line; the lens notes follow.` on the field's line cleared nothing and was skipped, every lens line below it read as clear, and the merge printed a settled 5/5. `Correctness (walked every hunk).`, `not applicable:` above `L2`, `l1 (walked 6 callers)`, `Lens 1 (walked 6 callers)` and `L1 (everything above is a quick look( not verified` were each skipped the same way while the lines beside them cleared. A stray paren outside one closing note, the tail of a wrapped note included, left only its own line unaccounted; it now voids the field. When no finding holds that line's lens, the floor was already 2/5 and only the lenses the coordinator asks about widen. When a finding holds it, the floor drops from that finding's score to 2/5.
+  - **Seen on:** ForgeSmith-OS PR #2671, graded with 0.21.4, reported in ForgeSmith-OS issue #2673. ForgeSmith-OS PR #2685 tried tolerating the sentence and was dropped after two grade rounds showed no syntax rule tells a remark from a verdict. This release's own grade proved the stray-paren remark, kept at `tests/test_remark_with_stray_paren.py`.
+- `agents/grade.md`: changed the report shape to leave the `Verified and clear:` line empty, and said that every line of the field is a lens entry, `L<n>` with its note, or empty, with a lens judged not applicable written as a lens entry whose note says why, and that a stray paren outside a closing note reads as a remark.
+  - **Before:** the template's `Verified and clear:` line held the placeholder `<nothing on this line; ...>`, which a grader copied as prose.
+  - **Seen on:** ForgeSmith-OS PR #2671.
+- `skills/pr-grade/scoring.md`: said a remark in a grader's `Verified and clear` leaves every lens that grader holds unaccounted, and that the coordinator asks for the field again rather than reading the remark.
+  - **Before:** the coordinator's rule named only a lens the merge calls unaccounted.
+  - **Seen on:** ForgeSmith-OS PR #2671.
+
 ## 0.21.4
 
 A one-line `Verified and clear` value holding a stray paren now clears nothing from the item that holds it to the end of the line, and the merge's floor drops to 2/5. One lens per line, which graders now write, keeps a stray `(` to its own lens. A stray `)` reads as the tail of a wrapped note and leaves its line and every line above it unaccounted.

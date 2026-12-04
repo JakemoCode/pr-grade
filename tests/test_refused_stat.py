@@ -94,8 +94,8 @@ class Case(unittest.TestCase):
         (root / '.pr-grade-proof').write_text(f'{owner}\nsha\n')
         return root
 
-    def remove(self, *roots: Path) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(SCRIPT), 'remove', *map(str, roots)],
+    def remove(self, *args: str | Path) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(SCRIPT), 'remove', *map(str, args)],
                               env={**os.environ, 'TMPDIR': str(self.base)}, capture_output=True, text=True)
 
 
@@ -189,15 +189,20 @@ class RemoveTest(Case):
 
     @NOT_ROOT
     def test_a_root_that_cannot_be_listed_says_nothing_was_removed(self) -> None:
-        root, proof = self.kept()
-        root.chmod(0o300)
-        try:
-            run = self.remove(root)
-        finally:
-            root.chmod(0o700)
-        self.assertEqual((run.returncode, run.stdout), (1, ''), run.stderr)
-        self.assertTrue(run.stderr.startswith(f'{root} cannot be read, so nothing was removed: '), run.stderr)
-        self.assertTrue(proof.is_file())
+        # --drop-proofs walks no proof, so only the root's own listing stands between it and rmtree's failure.
+        for flags in ([], ['--drop-proofs']):
+            with self.subTest(flags=flags):
+                root, proof = self.kept()
+                root.chmod(0o300)
+                try:
+                    run = self.remove(*flags, root)
+                finally:
+                    root.chmod(0o700)
+                self.assertEqual((run.returncode, run.stdout), (1, ''), run.stderr)
+                self.assertTrue(run.stderr.startswith(f'{root} cannot be read, so nothing was removed: '), run.stderr)
+                self.assertTrue(proof.is_file())
+                proof.unlink()
+                proof_dir.remove(root)
 
 
 class StrayTest(Case):

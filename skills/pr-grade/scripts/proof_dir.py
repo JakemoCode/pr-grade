@@ -328,23 +328,25 @@ def remove(root: Path, drop_proofs: bool = False, line: tuple[Path, ...] = ()) -
     is under its `proofs/`. A root that no longer exists was removed already when
     `_made_here` says `make` printed it, given the other roots on its `line`: a second run of a remove: line that
     refused one root finds the others gone. Any other missing path is refused, so a typo never reads as cleaned up.
-    When the system refuses to stat the root, to read its marker, to list a directory `kept_proofs` walks, or to stat
-    an entry in one, nothing under it is deleted."""
+    When the system refuses to stat the root, to read its marker, or to list the root, nothing under it is deleted, and
+    the same holds for a directory `kept_proofs` walks, or an entry in one, while a kept proof would hold the root."""
     try:
         missing = stat_or_none(root, follow=False) is None
         marked = not missing and _marked(root)
         # Bytes: the first line is a path, and one that does not decode must not end the run.
         written = (root / MARKER).read_bytes().splitlines() if marked else []
-        kept = kept_proofs(root) if marked else []
+        # Nothing in the grade flow moves a test out of a scratch root, so refusing it would only strand it.
+        scratch = written[2:3] == [SCRATCH.encode()]
+        if marked:
+            _entries(root)  # A root rmtree cannot list is refused here, before anything under it goes.
+        kept = kept_proofs(root) if marked and not drop_proofs and not scratch else []
     except OSError as error:
         sys.exit(f'{root} cannot be read, so nothing was removed: {error}')
     if missing and _made_here(root, line):
         return f'already removed: {root}'
     if not marked:
         sys.exit(f'{root} holds no {MARKER}, so it is not a proof root; nothing was removed')
-    # Nothing in the grade flow moves a test out of a scratch root, so refusing it would only strand it.
-    scratch = written[2:3] == [SCRATCH.encode()]
-    if kept and not drop_proofs and not scratch:
+    if kept:
         sys.exit('not removed: a grader kept a proof test here that nothing has moved out yet:\n'
                  + '\n'.join(f'  {path}' for path in kept)
                  + '\nMove each to the repository path the merge printed and commit it alone, then run this '

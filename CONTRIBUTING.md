@@ -10,7 +10,7 @@ What a pull request to pr-grade has to carry. [CLAUDE.md](CLAUDE.md) has the wor
 
 ## Tests
 
-- Run `python3 -m unittest discover -s tests` before pushing. CI runs it on Python 3.9 and 3.12.
+- Run `python3 -m unittest discover -s tests` before pushing. CI runs it on Python 3.9, 3.12 and 3.14.
 - The TypeScript adapter tests need a `typescript` package. CI installs one and sets `PR_GRADE_TYPESCRIPT` to it; locally they skip when none is found.
 - A new test is watched failing against the defect it pins before the fix lands.
 
@@ -26,7 +26,7 @@ What a pull request to pr-grade has to carry. [CLAUDE.md](CLAUDE.md) has the wor
 
 ## Merging
 
-- `main` takes merge commits only, after the `test (3.9)`, `test (3.12)`, and `grade` checks pass on a branch that is up to date with `main`. No force pushes, no deletion, no bypass.
+- `main` takes merge commits only, after the `test (3.9)`, `test (3.12)`, `test (3.14)`, and `grade` checks pass on a branch that is up to date with `main`. No force pushes, no deletion, no bypass.
 - Review threads must be resolved. No approval count is required.
 
 ## Security

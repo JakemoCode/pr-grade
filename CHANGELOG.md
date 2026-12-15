@@ -14,6 +14,9 @@ The CI template runs the checker on every event, so a ready pull request can no 
 - `skills/pr-grade/templates/pr-grade-check.yml`: removed the job's `if: ${{ !github.event.pull_request.draft }}`. The checker reads the pull request live and exits 0 for a draft, so a draft still passes, now by one short job. A repository that copied the template removes the same line from its copy.
   - **Before:** the job skipped when the event's payload said draft. An agent that pastes the grade block and marks the pull request ready back to back fires an `edited` and a `ready_for_review` run together; the concurrency group cancels one, and when the survivor is the `edited` run its payload still says draft, so the job skips. GitHub reads a skipped required check as passed, so a ready pull request showed as mergeable with its grade never checked.
   - **Seen on:** JakemoCode/code-health pull request #3, runs 49398186006 (cancelled) and 49398187060 (skipped), the first use of the template there.
+- `skills/pr-grade/scripts/grade_block.py`: changed `check` to test the draft flag before it reads the base branch's config.
+  - **Before:** a draft reached the config read first, so with the job now running on drafts, a malformed `.claude/pr-grade.json` on the base branch, or an API error reading it, failed the check on a draft.
+  - **Seen on:** this release's own grade.
 
 ## 0.21.7
 

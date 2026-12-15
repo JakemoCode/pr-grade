@@ -254,6 +254,9 @@ class CheckTest(Fixture):
     def test_a_draft_needs_no_grade(self) -> None:
         self.assertEqual(self.run_check(text='Summary\n', draft=True), (False, []))
 
+    def test_a_draft_passes_whatever_the_base_config_holds(self) -> None:
+        self.assertEqual(self.run_check(text='Summary\n', draft=True, base={grade_mode.CONFIG: '{not json'}), (False, []))
+
     def test_a_branch_outside_require_grade_needs_none(self) -> None:
         config = json.dumps({'requireGrade': {'branches': '^feat/wp-'}})
         self.assertEqual(self.run_check(text='Summary\n', branch='docs/x', base={grade_mode.CONFIG: config}), (False, []))

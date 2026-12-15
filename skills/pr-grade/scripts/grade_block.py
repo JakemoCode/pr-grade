@@ -913,9 +913,13 @@ def check(pr: int, repo: str, root: Path) -> tuple[bool, list[str]]:
     """Whether the PR needs a grade, and what stops it."""
     view = json.loads(gh('pr', 'view', str(pr), '--repo', repo, '--json',
                          'body,baseRefName,headRefName,headRefOid,isDraft'))
+    # Before the config read: the workflow runs this on drafts, and a draft cannot merge whatever the
+    # base branch's config holds.
+    if view['isDraft']:
+        return False, []
     config = load_config(root, base_file(repo, CONFIG, view['baseRefName']) or '')
     branches = (config.get('requireGrade') or {}).get('branches')
-    if view['isDraft'] or (branches and not re.search(branches, view['headRefName'])):
+    if branches and not re.search(branches, view['headRefName']):
         return False, []
     # One JSON array per file, so no path is escaped on the way through.
     rows = gh('api', '--paginate', f'repos/{repo}/pulls/{pr}/files?per_page=100', '--jq',

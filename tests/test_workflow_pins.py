@@ -46,5 +46,15 @@ class PinTest(unittest.TestCase):
                          f'{DOGFOOD.name} runs something other than {TEMPLATE.name}')
 
 
+class DraftTest(unittest.TestCase):
+    def test_no_job_is_skipped_on_the_events_draft_flag(self) -> None:
+        """A skipped required check reads as passed, and the event's flag can be stale: a body edit and
+        a ready switch fire two runs, and the one that survives the concurrency group may still say
+        draft. The checker reads the pull request live and skips a draft itself."""
+        for path in (DOGFOOD, TEMPLATE):
+            with self.subTest(file=path.name):
+                self.assertNotIn('github.event.pull_request.draft', '\n'.join(without_header(path)))
+
+
 if __name__ == '__main__':
     unittest.main()

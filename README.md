@@ -191,7 +191,7 @@ On a re-grade, `Graded` moves to the last fix commit and `Mode` keeps the whole 
 
 ## Enforcing it in CI
 
-The workflow template runs `grade_block.py check` on `opened`, `edited`, `synchronize`, `reopened`, and `ready_for_review`. Drafts are skipped.
+The workflow template runs `grade_block.py check` on `opened`, `edited`, `synchronize`, `reopened`, and `ready_for_review`. The job runs on a draft too, and the checker passes it without a grade.
 
 - It counts only the PR's own files, so merging the base branch into the PR does not trip it.
 - It fails closed when GitHub's lists are cut off (3000 PR files, 300 compared files) or when the PR moves during the check.

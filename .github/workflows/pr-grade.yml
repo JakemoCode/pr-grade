@@ -24,8 +24,8 @@ env:
 
 jobs:
   grade:
-    # A draft is work in progress; the checker skips drafts too.
-    if: ${{ !github.event.pull_request.draft }}
+    # No draft condition: the checker reads the pull request live and passes a draft itself. The event's
+    # draft flag can be stale, and a job skipped on it leaves a required check that reads as passed.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -137,17 +137,37 @@ class StepsTest(Repository):
         out = self.run_step('rank', str(self.read(self.items(2) + tail)))
         root = self.grade_root(out)
         self.assertEqual(json.loads((root / 'grade.json').read_text())['suspects'], {'prove': 3})
-        self.assertRegex((root / 'prove' / 'prompt.md').read_text(), r'S3 Listed outside the numbered items')
+        self.assertRegex((root / 'prove' / 'prompt.md').read_text(), r'S3 Written outside the numbered items')
         long = self.read(self.items(7) + tail)
         self.run_step('rank', str(long))
         (long / read_first.RANKS).write_text(''.join(f'S{n} P3 L11 a.py:3 - nit\n' for n in range(1, 8)))
         self.assertIn('no rank for S8', self.run_step('split', str(long), ok=False))
 
-    def test_a_closing_remark_is_no_suspect(self) -> None:
-        out = self.run_step('rank', str(self.read('I read the code only.\n\n' + self.items(2) + '\n## Note\n\nNothing was run.\n')))
-        root = self.grade_root(out)
-        self.assertEqual(json.loads((root / 'grade.json').read_text())['suspects'], {'prove': 2})
+    def test_a_remark_outside_the_items_is_answered_none_and_leaves_no_note(self) -> None:
+        remark = 'I read the code only.\n\n{}\n## Note\n\nNothing was run.\n'
+        root = self.grade_root(self.run_step('rank', str(self.read(remark.format(self.items(1))))))
         self.assertIn('Nothing was run.', (root / 'prove' / 'prompt.md').read_text())
+        noted = 'P3 L11 a.py:2 - a nit\nx\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n'
+        (root / 'prove' / 'grade.md').write_text(noted)
+        self.assertNotRegex(grade_block.merge(root), r'(?m)^Score: 5/5$')
+        (root / 'prove' / 'grade.md').write_text(noted + 'S2 none: an opening line and a note on what was run\n')
+        out = grade_block.merge(root)
+        self.assertRegex(out, r'(?m)^Score: 5/5$')
+        self.assertEqual(out.count('\nP3 '), 1)
+        # Six items and a remark still go to one agent, and a ranker answers the remark the same way.
+        self.assertIn('merge:', self.run_step('rank', str(self.read(remark.format(self.items(6))))))
+        ranks = ''.join(f'S{n} P3 L11 a.py:3 - nit\n' for n in range(1, 8))
+        long = self.read(remark.format(self.items(7)))
+        self.run_step('rank', str(long))
+        (long / read_first.RANKS).write_text(ranks + 'S8 none - a remark\n')
+        self.grade_root(self.run_step('split', str(long)))
+
+    def test_a_numbered_suspect_cannot_be_answered_none(self) -> None:
+        ranks = ''.join(f'S{n} P3 L11 a.py:3 - nit\n' for n in range(1, 7))
+        self.assertIn('no rank for S7', self.ranked(7, ranks + 'S7 none - nothing here\n', ok=False))
+        root = self.grade_root(self.run_step('rank', str(self.read('Two items.\n\n' + self.items(1)))))
+        (root / 'prove' / 'grade.md').write_text('Suspects:\nS1 none: nothing here\nS2 none: an opening line\n')
+        self.assertNotRegex(grade_block.merge(root), r'(?m)^Score: 5/5$')
 
     def test_one_file_with_more_than_six_is_split(self) -> None:
         groups = read_first.batches([{'file': 'a.py', 'n': n} for n in range(14)])
@@ -244,13 +264,16 @@ class OutsideInputTest(Repository):
         prompt = (root / 'outside-input' / 'prompt.md').read_text()
         self.assertIn('### L17. Outside input', prompt)
         self.assertIn('Apply pr-grade lenses L17', prompt)
+        self.assertIn('Open each item under `Outside my lenses` with its rank', prompt)
         self.assertNotIn('### L9.', prompt)
 
     def test_a_change_that_reads_none_or_only_tests_it_does_not(self) -> None:
         for line, name in (('total = price * 2', 'web.py'), ("get('/', headers={})", 'tests/test_web.py'),
                            ('Send the request header.', 'GUIDE.md')):
             with self.subTest(name=name):
-                self.assertEqual(json.loads((self.change(line, name) / 'grade.json').read_text())['groups'], {'prove': []})
+                root = self.change(line, name)
+                self.assertEqual(json.loads((root / 'grade.json').read_text())['groups'], {'prove': []})
+                self.assertIn('L17 (off)', grade_block.merge(root))
 
     def test_a_name_that_holds_the_word_counts(self) -> None:
         for line in ('<p dangerouslySetInnerHTML={{__html: x}} />', 'go(callbackUrl)', 'go(callback_url)',
@@ -271,17 +294,15 @@ class OutsideInputTest(Repository):
         self.assertRegex(out, r'(?m)^Score: 4/5$')
         self.assertRegex(out, r'(?m)^Could not verify: .*a missing header crashes the handler')
 
-    def test_a_bug_the_lens_saw_that_a_prover_already_settled_is_said_once(self) -> None:
+    def test_only_a_p3_the_lens_saw_outside_its_topic_leaves_the_score(self) -> None:
         root = self.change("host = request.headers['Referer']")
         (root / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nIt repeats.\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
         lens = ('Score: 5/5\nVerified and clear:\nL17 (walked Referer)\nCould not verify: none\n'
-                'Outside my lenses:\n- L11, {}: it repeats\n')
-        for where, score in (('a.py:4', '5/5'), ('a.py:9', '4/5'), ('b.py:2', '4/5'), ('no line named', '4/5')):
-            with self.subTest(where=where):
-                (root / 'outside-input' / 'grade.md').write_text(lens.format(where))
-                out = grade_block.merge(root)
-                self.assertRegex(out, rf'(?m)^Score: {score}$')
-                self.assertEqual('repeats the finding at a.py:2' in out, score == '5/5')
+                'Outside my lenses:\n- L11, {}a.py:2: it repeats\n')
+        for rank, score in (('P3, ', '5/5'), ('P2, ', '4/5'), ('', '4/5')):
+            with self.subTest(rank=rank):
+                (root / 'outside-input' / 'grade.md').write_text(lens.format(rank))
+                self.assertRegex(grade_block.merge(root), rf'(?m)^Score: {score}$')
 
     def test_the_lens_must_report_and_its_finding_blocks(self) -> None:
         root = self.change("host = request.headers['Referer']")

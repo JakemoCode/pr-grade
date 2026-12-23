@@ -130,6 +130,8 @@ RANK = re.compile(r'\bP[123]\b')
 SKIPPED = 'not applicable: skipped by grade_prep.py --skip'
 # What the block writes beside a lens a read-first grade did not walk.
 OFF = '(off)'
+# How many lines from a finding another grader's claim may cite and still be the same defect.
+NEARBY = 5
 # A line of the `Suspects:` field: `S3 proven: ...`, `S3 - Proven, ...`, `S3. could not verify ...`.
 SUSPECT = re.compile(r'^S(\d+)\b[ \t]*[.:)-]?[ \t]*(.*)$')
 VERDICT = re.compile(r'^(proven|refuted|could not verify|noted|predates)\b[ \t]*[:,.-]?[ \t]*(.*)$', re.I)
@@ -622,6 +624,7 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
     findings: list[dict] = []
     open_claims, outside, scores, out = [], [], [], []
     suspect_lines, unread_suspects, no_finding = [], [], []
+    seen_outside: list[tuple[str, str]] = []
     for group, held in meta['groups'].items():
         path = proof_root / group / 'grade.md'
         if group in given:
@@ -667,8 +670,7 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                     status[lens] = f'open claim from {group}'
         raised = [item for item in fields.get('Outside my lenses', []) if item.lower().rstrip('.') != 'none']
         if read_first:
-            # No other grader holds the lens it belongs to, so it stands as an open claim.
-            open_claims += [(group, BULLET.sub('', item), blocks(item)) for item in raised]
+            seen_outside += [(group, BULLET.sub('', item)) for item in raised]
         else:
             outside += [f'{group}: {item}' for item in raised]
         # A field `cleared_field` refuses clears nothing, so each lens its grader holds reads unaccounted.
@@ -676,6 +678,16 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
         for lens in held:
             status.setdefault(lens, 'clear' if lens in verified else f'unaccounted: ask {group} which')
             notes[lens] = verified.get(lens, '')
+    for group, item in seen_outside:
+        # The provers may have settled the same defect, so a claim beside one of their findings repeats it. Any other has
+        # no grader to hold it, and stands as an open claim.
+        cited = [(_inside(file, roots), int(line)) for file, line in FILE_LINE.findall(item)]
+        same = next((f for f in findings for file, line in cited
+                     if f['file'] == file and f['start'] - NEARBY <= line <= f['end'] + NEARBY), None)
+        if same:
+            suspect_lines.append(f"  {group} repeats the finding at {same['where']}: {item}")
+        else:
+            open_claims.append((group, item, blocks(item)))
     # A skipped lens holds no grader, so a finding or open claim another grader raised under it outranks the skip.
     for lens in meta.get('skipped', []):
         status.setdefault(lens, SKIPPED)

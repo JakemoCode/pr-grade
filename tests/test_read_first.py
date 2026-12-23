@@ -271,6 +271,18 @@ class OutsideInputTest(Repository):
         self.assertRegex(out, r'(?m)^Score: 4/5$')
         self.assertRegex(out, r'(?m)^Could not verify: .*a missing header crashes the handler')
 
+    def test_a_bug_the_lens_saw_that_a_prover_already_settled_is_said_once(self) -> None:
+        root = self.change("host = request.headers['Referer']")
+        (root / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nIt repeats.\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
+        lens = ('Score: 5/5\nVerified and clear:\nL17 (walked Referer)\nCould not verify: none\n'
+                'Outside my lenses:\n- L11, {}: it repeats\n')
+        for where, score in (('a.py:4', '5/5'), ('a.py:9', '4/5'), ('b.py:2', '4/5'), ('no line named', '4/5')):
+            with self.subTest(where=where):
+                (root / 'outside-input' / 'grade.md').write_text(lens.format(where))
+                out = grade_block.merge(root)
+                self.assertRegex(out, rf'(?m)^Score: {score}$')
+                self.assertEqual('repeats the finding at a.py:2' in out, score == '5/5')
+
     def test_the_lens_must_report_and_its_finding_blocks(self) -> None:
         root = self.change("host = request.headers['Referer']")
         (root / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nIt repeats.\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')

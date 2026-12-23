@@ -132,6 +132,23 @@ class StepsTest(Repository):
         self.assertIn('S5 ranked P1 L3 b.py:4 - a second defect in one item', (root / 'prove-2' / 'prompt.md').read_text())
         self.assertIn('P3 L11 c.py:2 in f - a nit', (root / 'ranked' / 'grade.md').read_text())
 
+    def test_bugs_listed_after_the_numbered_ones_need_a_rank_too(self) -> None:
+        tail = '\n## Minor\n\n- **`b.py:4`**: the comment is stale\n'
+        out = self.run_step('rank', str(self.read(self.items(2) + tail)))
+        root = self.grade_root(out)
+        self.assertEqual(json.loads((root / 'grade.json').read_text())['suspects'], {'prove': 3})
+        self.assertRegex((root / 'prove' / 'prompt.md').read_text(), r'S3 Listed outside the numbered items')
+        long = self.read(self.items(7) + tail)
+        self.run_step('rank', str(long))
+        (long / read_first.RANKS).write_text(''.join(f'S{n} P3 L11 a.py:3 - nit\n' for n in range(1, 8)))
+        self.assertIn('no rank for S8', self.run_step('split', str(long), ok=False))
+
+    def test_a_closing_remark_is_no_suspect(self) -> None:
+        out = self.run_step('rank', str(self.read('I read the code only.\n\n' + self.items(2) + '\n## Note\n\nNothing was run.\n')))
+        root = self.grade_root(out)
+        self.assertEqual(json.loads((root / 'grade.json').read_text())['suspects'], {'prove': 2})
+        self.assertIn('Nothing was run.', (root / 'prove' / 'prompt.md').read_text())
+
     def test_one_file_with_more_than_six_is_split(self) -> None:
         groups = read_first.batches([{'file': 'a.py', 'n': n} for n in range(14)])
         self.assertEqual([len(group) for group in groups], [6, 6, 2])

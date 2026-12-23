@@ -56,6 +56,8 @@ RANKS = 'ranks.md'
 RANK_LINE = re.compile(r'^[-*]?[ \t]*S(\d+)[ \t:.]+(P[123][ \t].+)$')
 LENS_TITLE = re.compile(r'(?m)^###[ \t]+(L\d+)\.[ \t]*(.+?)[ \t]*$')
 SUSPECT_LEAD = re.compile(r'^S\d+ ')
+# A list item, or a file and line: what a reader writes about a bug, and not in a closing remark.
+LISTS_A_BUG = re.compile(r'(?m)^[ \t]*[-*+][ \t]+\S|[\w/.-]+\.\w+:\d+')
 
 
 def ranking_rules(skill: Path) -> str:
@@ -132,7 +134,8 @@ def load_state(where: Path) -> dict:
 
 def suspects(where: Path) -> tuple[list[str], str]:
     """The reader's report as suspects without their numbers, and the rest of it. A missing or empty report stops the
-    grade: with no lens walked, nothing else would have looked at the change."""
+    grade: with no lens walked, nothing else would have looked at the change. Bugs listed outside the numbered items are one
+    more suspect, so none is dropped unseen."""
     report = where / grade_mode.SCAN_REPORT
     try:
         items, rest = grade_prep.suspect_items(report.read_text(encoding='utf-8'))
@@ -140,7 +143,11 @@ def suspects(where: Path) -> tuple[list[str], str]:
         sys.exit(f'read_first: no report to rank at {report}: {failed}. Dispatch the reader again.')
     if not items:
         sys.exit(f'read_first: the report at {report} is empty. Dispatch the reader again.')
-    return [SUSPECT_LEAD.sub('', item, count=1) for item in items], rest
+    items = [SUSPECT_LEAD.sub('', item, count=1) for item in items]
+    if LISTS_A_BUG.search(rest):
+        # A reader often puts its minor bugs under a heading after the numbered ones. As a suspect they need a rank.
+        items, rest = [*items, f'Listed outside the numbered items:\n{rest}'], ''
+    return items, rest
 
 
 def numbered(items: list[str]) -> str:

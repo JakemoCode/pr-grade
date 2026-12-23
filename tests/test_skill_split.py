@@ -21,7 +21,7 @@ import grade_prep  # noqa: E402
 
 # Where each section lives. The core holds what every subagent or fan-out grade needs before its graders report.
 PLACES = {'SKILL.md': ['1', '2', '4', '6'], 'lenses.md': ['3'], 'scoring.md': ['5'], 'fix-and-regrade.md': ['7'],
-          'setup-and-enforcement.md': ['0', '8'], 'surface-grades.md': ['9']}
+          'setup-and-enforcement.md': ['0', '8'], 'surface-grades.md': ['9'], 'read-first.md': ['10'], 'outside-input.md': ['11']}
 SECTION = re.compile(r'(?m)^## (\d+)\. ')
 LINK = re.compile(r'\]\(([\w-]+\.md)\)')
 

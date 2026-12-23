@@ -13,11 +13,15 @@
     "skills/pr-grade/fix-and-regrade.md",
     "skills/pr-grade/setup-and-enforcement.md",
     "skills/pr-grade/surface-grades.md",
+    "skills/pr-grade/read-first.md",
+    "skills/pr-grade/outside-input.md",
     "agents/grade.md",
     "agents/scan.md",
+    "agents/prove.md",
     "skills/pr-grade/scripts/grade_block.py",
     "skills/pr-grade/scripts/grade_mode.py",
     "skills/pr-grade/scripts/lens_slices.py",
+    "skills/pr-grade/scripts/read_first.py",
     "skills/pr-grade/templates/pr-grade-check.yml"
   ],
   "ordinary": [

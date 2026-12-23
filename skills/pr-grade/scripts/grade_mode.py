@@ -58,11 +58,15 @@ import tempfile
 from pathlib import Path
 
 MODES = ('in-thread', 'subagent', 'fan-out')
+# The mode of a grade read_first.py ran, which walks no lens. It is not on the scale above: only `readFirst` allows it.
+READ_FIRST = 'read-first'
 CONFIG = '.claude/pr-grade.json'
 # The grade's own rules are silent: a PR that loosens them is grading itself.
 DEFAULTS = {
     'lenses': '.claude/pr-grade-lenses.md',
     'fanOutAbove': 4,
+    # Whether `check` takes a grade read_first.py ran, with every lens off.
+    'readFirst': False,
     'silent': ['.github/workflows/*', '.husky/*', '.claude/hooks/*', '.claude/settings.json', 'migrations/*',
                '*/migrations/*', CONFIG, '.claude/pr-grade-lenses.md'],
     'silentCommand': None,
@@ -130,6 +134,9 @@ def load_config(root: Path, text: str | None = None) -> dict:
         value = config[key]
         if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
             sys.exit(f'{key} in {CONFIG} must be a list of strings')
+    if not isinstance(config['readFirst'], bool):
+        # "false" as a string is truthy, and would turn every lens off.
+        sys.exit(f'readFirst in {CONFIG} must be true or false, not {json.dumps(config["readFirst"])}')
     return config
 
 

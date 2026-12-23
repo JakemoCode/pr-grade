@@ -1,6 +1,6 @@
 ## 11. The outside-input lens
 
-A read-first grade runs this one lens beside its provers when a line the change adds names a source or a sink of outside input.
+A read-first grade runs this one lens beside its provers on every change that touches code. One that reads and forwards nothing from outside closes in a line.
 
 ### L17. Outside input
 

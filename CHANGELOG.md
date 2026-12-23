@@ -7,6 +7,16 @@
 
 Each entry says what changed, where, and why. Under it, **Before** is the old behavior and **Seen on** is the grade that exposed it.
 
+## 0.22.0
+
+A read-first grade, off by default: one reader reports every bug, one agent ranks them, and only a P1 or P2 is proven.
+
+- `skills/pr-grade/scripts/read_first.py`: added `read`, `rank` and `split`, which print the reader's dispatch, hand its report to a ranker, and hand the P1s and P2s to provers, six at most to each, to grade a change without walking the lenses. A suspect with no rank stops the split, and a missing report stops the grade.
+- `agents/prove.md`: added the agent that ranks the reader's suspects and proves the ones that would block.
+- `skills/pr-grade/read-first.md`: added section 10, the steps a coordinator follows. `SKILL.md` sends a repository whose config sets `readFirst` there.
+- `skills/pr-grade/scripts/grade_block.py`: changed `check` to take a `read-first` block only when the base branch sets `readFirst` to true, and to refuse a lens written `(off)` in any other mode.
+- `skills/pr-grade/scripts/grade_block.py`: added the `noted` verdict to `Suspects:`, for a P3 listed with no proof. It must name a P3 finding.
+
 ## 0.21.8
 
 The CI template runs the checker on every event, so a ready pull request can no longer pass the required check by having its job skipped.

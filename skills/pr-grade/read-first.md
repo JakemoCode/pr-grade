@@ -1,0 +1,23 @@
+## 10. The read-first grade
+
+One reader reports every bug it sees, one agent ranks them, and only a P1 or P2 gets a proof. No lens is walked. A repository turns it on with `"readFirst": true` in `.claude/pr-grade.json`, and `grade_block.py check` takes its block only when the base branch says so.
+
+You run scripts and dispatch agents. You never read the reader's report, rank a suspect, or prove one: the session that wrote a change does not get to call its own bug a note.
+
+1. Commit the change. From inside the repository, run:
+
+   ```sh
+   python3 <base>/scripts/read_first.py read --settled '<each check that passed at the head, with its result>' --declined '<each review finding you declined, with its reason>'
+   ```
+
+   Pass `--base` when the branch did not leave `origin/main`. Dispatch the `pr-grade:scan` agent it prints.
+2. When the reader returns, run the `rank:` line. Dispatch every `pr-grade:prove` agent it prints.
+3. When it printed a `split:` line, run that once the ranker returns, and dispatch every prover it prints, all in one message. When the split refuses the ranks, send the ranker its message and run the line again.
+4. When every prover has returned, run the `merge:` line and paste the `## Grade` block it prints, as printed. A suspect listed as left to settle has no line its prover wrote: ask that prover for it, in one message, and merge again. For a prover that stopped at its turn limit, send: "Stop investigating and write your report now, from what you have. Put every suspect you have not settled under could not verify."
+5. Lower the `Score` to 1/5 when a finding contradicts what the change says it is for. Never raise it.
+
+A P1 or P2 blocks whether it was proven or could not be verified. One attempt is all it gets, so do not dispatch another. A P3 is listed with no proof and never blocks.
+
+To fix one, move its proof test to the repository path the merge printed, see it red, and commit it alone. Then commit the fix and start again at step 1 with `--base <the last commit graded>`, so the reader reads the fix alone. The loop ends at the first round with no P1 or P2. The block of that round goes in the pull request, with the P3s of the earlier rounds below it.
+
+Run the `remove:` line once each kept proof test has moved.

@@ -21,7 +21,7 @@ Read the code each suspect names before you rank it. Rank it as the defect it wo
 - **P1 or P2** blocks the change.
 - **P3** is a note. It gets no run.
 - **The base has it too.** A defect the change did not add, worsen, or claim to fix is a P3 whose title says so. Read the same code at the base with `git -C <repository> show <base>:<path>`.
-- **Nothing can reach it.** A defect no caller, configuration, or person can trigger at the head is a P3 whose title says so. Trace the callers and the flags in front of them before you decide. This never applies to a gap in a check: a check that lets through what it exists to refuse keeps its rank, whether or not anyone sends that input today.
+- **It can never run.** A defect in code that no caller, configuration, or person could ever reach at the head is a P3 whose title says so, such as a branch behind two settings that exclude each other. Trace the callers and the flags in front of them, and name what rules the path out. Code that is only waiting is not this: a new mode nothing turns on yet, a handler nothing calls yet, or a flag that defaults to off keeps its rank, since the next change switches the defect on. Nor does this apply to a gap in a check: a check that lets through what it exists to refuse keeps its rank, whether or not anyone sends that input today.
 - One suspect can hold several defects. Give each its own rank.
 - A suspect that reports no defect, or repeats another, is a P3 whose title says so.
 
@@ -81,7 +81,7 @@ S<n> noted: P3 (<the ranking rule>), <file:line, as the finding gives it>
 ```
 
 - Write a finding for each defect you proved and each P3. A refuted or unverified one gets its `Suspects:` line alone.
-- A suspect handed to you as a P1 or P2 blocks until you prove it, refute it, or show it predates the change. When you find that nothing can reach it, say so in the finding and keep its rank: a person decides.
+- A suspect handed to you as a P1 or P2 blocks until you prove it, refute it, or show it predates the change. When you find that it can never run, say so in the finding and keep its rank: a person decides.
 - Every suspect gets a line. One that held several defects gets a line for each.
 - Leave `Proof test:` out when the proof was not a test.
 - `<file>` is the path inside the repository, as `git diff --name-only` prints it. `<line>` is the line at the head where the defect lives, read from the head file and never counted from a hunk header.

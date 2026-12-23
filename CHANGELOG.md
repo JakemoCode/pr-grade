@@ -16,7 +16,7 @@ A read-first grade, off by default: one reader reports every bug, one agent rank
 - `skills/pr-grade/read-first.md`: added section 10, the steps a coordinator follows. `SKILL.md` sends a repository whose config sets `readFirst` there.
 - `skills/pr-grade/scripts/grade_block.py`: changed `check` to take a `read-first` block only when the base branch sets `readFirst` to true, and to refuse a lens written `(off)` in any other mode.
 - `skills/pr-grade/outside-input.md`: added the outside-input lens, L17, which walks each value from outside to every place it lands. `read_first.py` gives it a grader of its own when a line of code the change adds names a source or a sink of outside input. A lens grade does not hold it.
-- `agents/prove.md`: added two rules to a read-first rank. A bug the base has too, or one nothing can reach, is a P3, unless the change worsens it or claims to fix it. A gap in a check keeps its rank.
+- `agents/prove.md`: added two rules to a read-first rank. A bug the base has too is a P3, unless the change worsens it or claims to fix it, and so is one in code that can never run. A bug in code that is only not switched on yet keeps its rank, as a gap in a check does.
 - `skills/pr-grade/scripts/grade_block.py`: added the `predates` verdict to `Suspects:`, which closes a suspect as a P3 when its line names a kept test that fails at the base too.
 - `skills/pr-grade/scripts/grade_block.py`: added the `noted` verdict to `Suspects:`, for a P3 listed with no proof. It must name a P3 finding.
 

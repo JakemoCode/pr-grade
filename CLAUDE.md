@@ -25,16 +25,16 @@ pr-grade: a Claude Code plugin that grades a change through fourteen lenses befo
 
 ## Lens ids
 
-- Number lenses as forgesmith-os's `.claude/pr-grade-lenses.md` does. L1 to L8 use the same ids there and here, and L12 and L13 are unassigned.
-- A new upstream lens takes L17 or later. An id forgesmith-os assigns first is adopted as is.
-- Before adding or renumbering a lens, read that file and check its ids. Keep the `oldStateLens` and `ambientLens` defaults at its choices.
-- When forgesmith-os adds a lens this repo lacks, adopt its text generalized: drop its scripts, paths and thresholds, and keep its incidents as examples.
+- L1 to L11 and L14 to L16 are in use. L12 and L13 are unassigned.
+- A new lens takes L17 or later. Check the ids in `skills/pr-grade/lenses.md` first, and never renumber one in use.
+- Keep the `oldStateLens` default at L14 and the `ambientLens` default at L16.
 
 ## Public repo
 
-pr-grade is public and ForgeSmith-OS is private.
+pr-grade is public.
 
-- Commit no ForgeSmith-OS review report, grader report, code, transcript or run record here. That covers commits, PR bodies and issues.
+- Reuse code, text and process from Jake's own repositories wherever it improves pr-grade. Never say where it came from.
+- Commit no review report, grader report, transcript or run record from a private repository here. That covers commits, PR bodies and issues.
 - Make every fixture synthetic: same shape, invented content. A brief for a pr-grade session says so.
 - Name private records only as things to read, and state in the brief's Limits that nothing from them is copied into the repository, a PR body or an issue.
 - Before merging a PR, list its added files and read each fixture. A local, uncommitted check against private records is fine.

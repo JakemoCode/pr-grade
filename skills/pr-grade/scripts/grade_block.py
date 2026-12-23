@@ -114,8 +114,9 @@ REPORT_LINE = re.compile(r'^(Score|Blocking|Verified and clear|Could not verify|
                          r'[ \t]*(.*)$')
 # `P1 L4 <file>:<line> in <symbol> - <title>`, or `<file>:<start>-<end>`. The symbol runs to the first ` - `,
 # so a symbol written with words after it still parses, and a finding without one still reads. A column
-# after the line, as in `<file>:78:5`, is dropped. A path may hold a space when a lens id comes before it.
-FINDING = re.compile(r'^(P[123])[ \t]+((?:L\d+[ \t,]*)+)?((?(2)\S(?:.*?\S)?|\S+?)):(\d+)(?::\d+)?(?:-(\d+))?(?:[ \t]+in[ \t]+(.+?))?[ \t]+-[ \t]+(.+)$')
+# after the line, as in `<file>:78:5`, is dropped. A path may hold a space when a lens id comes before it, and a colon
+# only when it holds none.
+FINDING = re.compile(r'^(P[123])[ \t]+((?:L\d+[ \t,]*)+)?(\S+?|(?(2)(?<=[ \t,])[\w.][^:]*?\S|(?!))):(\d+)(?::\d+)?(?:-(\d+))?(?:[ \t]+in[ \t]+(.+?))?[ \t]+-[ \t]+(.+)$')
 # The line under a finding naming the test the grader kept, and the repository path it ran at. Each path
 # may be written as inline code, which keeps a space or comma inside it; a parenthetical may sit between the
 # file and `ran at`; words after the second path are not part of it.
@@ -132,7 +133,9 @@ SKIPPED = 'not applicable: skipped by grade_prep.py --skip'
 OFF = '(off)'
 # A line of the `Suspects:` field: `S3 proven: ...`, `S3 - Proven, ...`, `S3. could not verify ...`.
 SUSPECT = re.compile(r'^S(\d+)\b[ \t]*[.:)-]?[ \t]*(.*)$')
-VERDICT = re.compile(r'^(proven|refuted|could not verify|noted|predates|none)\b[ \t]*[:,.-]?[ \t]*(.*)$', re.I)
+VERDICT = re.compile(r'^(proven|refuted|could not verify|noted|predates)\b[ \t]*[:,.-]?[ \t]*(.*)$', re.I)
+# `none: an opening line`, a read-first agent's answer for text that reports no defect.
+NO_DEFECT = re.compile(r'none[ \t]*[:-]', re.I)
 FILE_LINE = re.compile(r'([^\s`(]+?):(\d+)')
 
 
@@ -364,6 +367,11 @@ def problems(block: dict[str, str] | None, *, pr_files: list[str], lenses: list[
 def blocks(claim: str) -> bool:
     """Whether an open claim counts against the score: a P1 or P2, or no rank at all."""
     return bool(BLOCKING.search(claim)) or not re.search(r'\bP3\b', claim)
+
+
+def no_defect(answer: str) -> bool:
+    """Whether an agent's answer says a text reports no defect. One that goes on to name a P1 or P2 does not."""
+    return bool(NO_DEFECT.match(answer)) and not BLOCKING.search(answer)
 
 
 def _opens_item(line: str, field: str, above: str) -> bool:
@@ -825,11 +833,11 @@ def settle_suspects(group: str, handed: int, report: dict, roots: tuple[str, ...
     for suspect in report['suspects']:
         sid, verdict, text = suspect['id'], suspect['verdict'], suspect['text']
         blocking = suspect['rank'] != 'P3'
-        if verdict == 'none' and read_first and suspect['number'] == unnumbered:
+        if read_first and suspect['number'] == unnumbered and no_defect(text) and not BLOCKING.search(suspect['item']):
             read.add(unnumbered)
             lines.append(f'  {group} {sid}, written outside the numbered items, reports no defect: {text}')
             continue
-        if verdict is None or verdict == 'none' or not read_first and verdict in ('noted', 'predates'):
+        if verdict is None or not read_first and verdict in ('noted', 'predates'):
             lines.append(f'  {group} {sid} names no verdict: {text}')
             unverdicted.add(suspect['number'])
             continue

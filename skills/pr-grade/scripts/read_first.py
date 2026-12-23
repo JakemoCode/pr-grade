@@ -70,11 +70,11 @@ OUTSIDE_INPUT = re.compile(
 # `S3 P2 L9 src/cache.ts:78 in Cache.evict - the log omits the key (rule: ...)`
 RANK_LINE = re.compile(r'^[-*]?[ \t]*S(\d+)[ \t:.]+(P[123][ \t].+)$')
 # `S8 none - an opening line`, for the text outside the numbered items alone.
-NONE_LINE = re.compile(r'^[-*]?[ \t]*S(\d+)[ \t:.]+none\b', re.I)
+NONE_LINE = re.compile(r'^[-*]?[ \t]*S(\d+)[ \t:.]+(none\b.*)$', re.I)
 LENS_TITLE = re.compile(r'(?m)^###[ \t]+(L\d+)\.[ \t]*(.+?)[ \t]*$')
 SUSPECT_LEAD = re.compile(r'^S\d+ ')
-OUTSIDE_ITEMS = ('Written outside the numbered items. Settle each defect it reports that no numbered item does. When it reports '
-                 'none, answer `none` and say what it is:')
+# agents/prove.md says how an agent answers it.
+OUTSIDE_ITEMS = 'Written outside the numbered items:'
 
 
 def ranking_rules(skill: Path) -> str:
@@ -121,7 +121,7 @@ def read(args: argparse.Namespace) -> None:
     except subprocess.CalledProcessError as failed:
         sys.exit(f'read_first: cannot find where HEAD left {args.base}: {failed.stderr.strip()}')
     head = git(root, 'rev-parse', 'HEAD').stdout.strip()
-    branch_base = args.branch_base or whole_branch_base(root, args.base)
+    branch_base = args.branch_base or grade_mode.default_branch_base(root, args.base)
     try:
         branch_fork = git(root, 'merge-base', branch_base, 'HEAD').stdout.strip()
     except subprocess.CalledProcessError as failed:
@@ -137,13 +137,14 @@ def read(args: argparse.Namespace) -> None:
              'declined': args.declined, 'change': f'git -C {shlex.quote(str(root))} diff {fork} {head} -- .{excludes}',
              'outside': takes_outside_input(root, fork, head, changed, config)}
     base_config = git(root, 'show', f'{branch_base}:{grade_mode.CONFIG}', check=False)
-    if not grade_mode.load_config(root, base_config.stdout if base_config.returncode == 0 else '')['readFirst']:
-        # `check` reads the base branch's config, so the branch that turns the setting on cannot use it.
-        print(f'warning: the base branch, {branch_base}, does not set `readFirst` to true in {grade_mode.CONFIG}, so `grade_block.py check` refuses '
-              'the block this grade prints. Dispatch nothing below and grade with the lenses, unless no check reads the block.',
-              file=sys.stderr)
+    refusable = not grade_mode.load_config(root, base_config.stdout if base_config.returncode == 0 else '')['readFirst']
     copying = grade_mode.scan_proof_copy(config)
     where, fields, notes = make_copies(state, ['read'] if copying else [], keeps_proofs=False)
+    if refusable:
+        # `check` reads the base branch's config, so the branch that turns the setting on cannot use it.
+        print(f'warning: the base branch, {branch_base}, does not set `readFirst` to true in {grade_mode.CONFIG}, so '
+              '`grade_block.py check` refuses the block this grade prints. Dispatch nothing below and grade with the lenses, unless no check reads the block. '
+              f"To drop what this made, remove: {fields['remove']}", file=sys.stderr)
     (where / STATE).write_text(json.dumps(state, indent=1) + '\n')
     refused = [note for note in notes if note.startswith(('not linked', 'missing'))]
     print('Dispatch one pr-grade:scan agent now, with this line as its prompt, unchanged:\n')
@@ -156,18 +157,12 @@ def read(args: argparse.Namespace) -> None:
     print(f"rank: python3 {shlex.quote(str(HERE / 'read_first.py'))} rank {shlex.quote(str(where))}")
 
 
-def whole_branch_base(root: Path, base: str) -> str:
-    """Where the whole branch began, when no `--branch-base` is given. `base` itself when it names a branch. A commit is the
-    last one graded, so then it is the prep's default."""
-    named = subprocess.run(['git', 'rev-parse', '--symbolic-full-name', base], cwd=root, capture_output=True, text=True).stdout
-    return base if named.startswith(('refs/heads/', 'refs/remotes/')) else grade_mode.default_branch_base(root, base)
-
-
 def words(line: str) -> str:
-    """The line in lower case with each name cut into its words: `callbackUrl` and `callback_url` read `callback url`. The
-    `s` of `allowedURLs` stays with its word."""
+    """The line in lower case with each name cut into its words: `callbackUrl` and `callback_url` read `callback url`."""
+    # The `s` of `allowedURLs` would go with the `L`.
+    line = re.sub(r'(URL|URI)s(?![a-z])', r'\1', line)
     line = re.sub(r'([a-z0-9])([A-Z])', r'\1 \2', line)
-    return re.sub(r'([A-Z]+)([A-Z](?!s(?![a-z]))[a-z])', r'\1 \2', line).replace('_', ' ').lower()
+    return re.sub(r'([A-Z]+)([A-Z][a-z])', r'\1 \2', line).replace('_', ' ').lower()
 
 
 def takes_outside_input(root: Path, fork: str, head: str, changed: list[str], config: dict) -> bool:
@@ -261,7 +256,7 @@ def hand_out(read_root: Path, state: dict, jobs: dict[str, tuple[str, list[str]]
     P3s make, which the merge reads as one more group's. `ranks` holds the rank each prover's suspects were given, which the
     merge holds it to. `unnumbered` names the suspect a prover may answer `none`."""
     outside = [OUTSIDE_GROUP] if state['outside'] else []
-    where, fields, notes = make_copies(state, [*jobs, *outside] or ['none'])
+    where, fields, notes = make_copies(state, [*jobs, *outside])
     try:
         lens_file = Path(state['repository']) / grade_mode.load_config(Path(state['repository']))['lenses']
         own = grade_block.lens_ids(lens_file.read_text() if lens_file.is_file() else None)
@@ -337,7 +332,7 @@ def read_ranks(text: str, handed: int, unnumbered: int | None) -> list[dict]:
         if not line or line.startswith(('#', '```')):
             continue
         none = NONE_LINE.match(line)
-        if none and int(none[1]) == unnumbered:
+        if none and int(none[1]) == unnumbered and grade_block.no_defect(none[2]):
             empty.add(unnumbered)
             continue
         match = RANK_LINE.match(line)
@@ -395,9 +390,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='command', required=True)
     reading = sub.add_parser('read', help='print the reader\'s dispatch')
-    reading.add_argument('--base', default='origin/main', help='where the branch left, or the last commit graded')
-    reading.add_argument('--branch-base', help='on a re-grade, where the whole branch began; default origin/main, else a local '
-                         'main or master')
+    reading.add_argument('--base', default='origin/main', help='where the branch left, or on a re-grade the last commit graded')
+    reading.add_argument('--branch-base', help='the branch this one left; default origin/main, else a local main or master')
     reading.add_argument('--settled', default='')
     reading.add_argument('--declined', default='')
     for name, text in (('rank', "hand the reader's report to a ranker"), ('split', 'hand the P1s and P2s to provers')):

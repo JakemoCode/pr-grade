@@ -20,10 +20,11 @@ Read the code each suspect names before you rank it. Rank it as the defect it wo
 
 - **P1 or P2** blocks the change.
 - **P3** is a note. It gets no run.
-- **The base has it too.** A defect the change did not add, worsen, or claim to fix is a P3 whose title says so. Read the same code at the base with `git -C <repository> show <base>:<path>`.
+- **The base has it too.** A defect the whole branch did not add, worsen, or claim to fix is a P3 whose title says so. The base here is the file's `Branch base:`, never its `Base:`, which on a later round is this branch's own earlier commit. Read the same code there with `git -C <repository> show <branch base>:<path>`.
 - **It can never run.** A defect in code that no caller, configuration, or person could ever reach at the head is a P3 whose title says so, such as a branch behind two settings that exclude each other. Trace the callers and the flags in front of them, and name what rules the path out. Code that is only waiting is not this: a new mode nothing turns on yet, a handler nothing calls yet, or a flag that defaults to off keeps its rank, since the next change switches the defect on. Nor does this apply to a gap in a check: a check that lets through what it exists to refuse keeps its rank, whether or not anyone sends that input today.
 - One suspect can hold several defects. Give each its own rank.
-- A suspect that reports no defect, or repeats another, is a P3 whose title says so.
+- A numbered suspect that reports no defect, or repeats another, is a P3 whose title says so.
+- The last suspect may hold what the reader wrote outside its numbered items, and says so. Rank each defect it reports that no numbered item does. When it reports none, as an opening line or a list of what was checked does, answer `none`. No other suspect takes that answer.
 
 Tag each defect with the one or two kinds from the file's list that fit it best. The tag is a label. It asks for no further search.
 
@@ -31,6 +32,7 @@ When your task is to rank only, write one line per defect to the ranks path with
 
 ```
 S<n> P<1-3> L<k> <file>:<line> in <symbol> - <title> (<the ranking rule that sets it>)
+S<n> none - <what the text outside the numbered items is>
 ```
 
 Then reply with that path alone.
@@ -49,7 +51,7 @@ A suspect gets three runs. Each ends one of four ways:
 
 - **Proven.** A run showed the defect.
 - **Refuted.** A test passes at the head and would fail if the suspect were true. Keep it, unchanged, in your refuted directory. An argument refutes nothing.
-- **Predates the change.** The same test fails at the base, and the change neither worsens the defect nor claims to fix it. Your copy holds the base commit: check it out in a clone under your scratch directory. Keep the test in your refuted directory and list the defect as a P3.
+- **Predates the change.** The same test fails at the branch base, and the branch neither worsens the defect nor claims to fix it. Your copy holds that commit: check it out in a clone under your scratch directory. Keep the test in your refuted directory and list the defect as a P3.
 - **Could not verify.** Say what each run returned or what stopped you, such as a tool that is not installed. Then say what breaks if the suspect is true, so a person can see why it blocks.
 
 ## Limits
@@ -76,8 +78,9 @@ S<n> refuted: P<n> (<the ranking rule>), <the input the test gives the code, and
   Proof test: <the test in your refuted directory>
 S<n> could not verify: P<n> (<the ranking rule>), <file:line, what breaks if it is true, what you tried, and what stopped you>
 S<n> predates: P3 (the base has it), <file:line, as the finding gives it>
-  Proof test: <the test in your refuted directory that fails at the base too>
+  Proof test: <the test in your refuted directory that fails at the branch base too>
 S<n> noted: P3 (<the ranking rule>), <file:line, as the finding gives it>
+S<n> none: <what the text outside the numbered items is>
 ```
 
 - Write a finding for each defect you proved and each P3. A refuted or unverified one gets its `Suspects:` line alone.

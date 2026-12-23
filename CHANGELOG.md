@@ -11,14 +11,17 @@ Each entry says what changed, where, and why. Under it, **Before** is the old be
 
 A read-first grade, off by default: one reader reports every bug, one agent ranks them, and only a P1 or P2 is proven.
 
-- `skills/pr-grade/scripts/read_first.py`: added `read`, `rank` and `split`, which print the reader's dispatch, hand its report to a ranker, and hand the P1s and P2s to provers, six at most to each, to grade a change with the lenses off. A suspect with no rank stops the split, and a missing report stops the grade.
+- `skills/pr-grade/scripts/read_first.py`: added `read`, `rank` and `split`, which print the reader's dispatch, hand its report to a ranker, and hand the P1s and P2s to provers, six at most to each, to grade a change with the lenses off. A suspect with no rank stops the split, and a missing report stops the grade. What the reader writes outside its numbered items is one more suspect. `read` warns when the base branch does not set `readFirst`, since `check` would refuse the block.
 - `agents/prove.md`: added the agent that ranks the reader's suspects and proves the ones that would block.
 - `skills/pr-grade/read-first.md`: added section 10, the steps a coordinator follows. `SKILL.md` sends a repository whose config sets `readFirst` there.
 - `skills/pr-grade/scripts/grade_block.py`: changed `check` to take a `read-first` block only when the base branch sets `readFirst` to true, and to refuse a lens written `(off)` in any other mode.
-- `skills/pr-grade/outside-input.md`: added the outside-input lens, L17, which walks each value from outside to every place it lands. `read_first.py` gives it a grader of its own when a line of code the change adds names a source or a sink of outside input. A lens grade does not hold it.
+- `skills/pr-grade/outside-input.md`: added the outside-input lens, L17, which walks each value from outside to every place it lands. `read_first.py` gives it a grader of its own when a line of code the change adds names a source or a sink of outside input. A list of words tells which lines do, so the block writes `L17 (off)` when the lens did not run. A lens grade does not hold it.
 - `agents/prove.md`: added two rules to a read-first rank. A bug the base has too is a P3, unless the change worsens it or claims to fix it, and so is one in code that can never run. A bug in code that is only not switched on yet keeps its rank, as a gap in a check does.
 - `skills/pr-grade/scripts/grade_block.py`: added the `predates` verdict to `Suspects:`, which closes a suspect as a P3 when its line names a kept test that fails at the base too.
-- `skills/pr-grade/scripts/grade_block.py`: added the `noted` verdict to `Suspects:`, for a P3 listed with no proof. It must name a P3 finding.
+- `skills/pr-grade/scripts/grade_block.py`: added the `noted` verdict to `Suspects:`, for a P3 listed with no proof. It must name a P3 finding. `none` answers the text outside the numbered items when it reports no defect. All three count only in a read-first grade.
+- `skills/pr-grade/scripts/grade_block.py`: changed a finding's path to allow a space when a lens id comes before it, in every mode.
+  - **Before:** the merge read `P2 L9 my file.py:3 - ...` as prose, so the finding was left out of the block.
+  - **Seen on:** this release's own grade.
 
 ## 0.21.8
 

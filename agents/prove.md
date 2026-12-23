@@ -20,6 +20,8 @@ Read the code each suspect names before you rank it. Rank it as the defect it wo
 
 - **P1 or P2** blocks the change.
 - **P3** is a note. It gets no run.
+- **The base has it too.** A defect the change did not add, worsen, or claim to fix is a P3 whose title says so. Read the same code at the base with `git -C <repository> show <base>:<path>`.
+- **Nothing can reach it.** A defect no caller, configuration, or person can trigger at the head is a P3 whose title says so. Trace the callers and the flags in front of them before you decide. This never applies to a gap in a check: a check that lets through what it exists to refuse keeps its rank, whether or not anyone sends that input today.
 - One suspect can hold several defects. Give each its own rank.
 - A suspect that reports no defect, or repeats another, is a P3 whose title says so.
 
@@ -43,10 +45,11 @@ Take the P1s first, then the P2s. For each one, take the cheapest run that shows
 
 Assert the defect, so the proof is the first run whose assertion names it and fails. When a dependency is missing, lift the changed code into a standalone script and run that. Say in the finding what you stood in for: a proof through a stand-in shows what this code does, and nothing about the real tool.
 
-A suspect gets three runs. Each ends one of three ways:
+A suspect gets three runs. Each ends one of four ways:
 
 - **Proven.** A run showed the defect.
 - **Refuted.** A test passes at the head and would fail if the suspect were true. Keep it, unchanged, in your refuted directory. An argument refutes nothing.
+- **Predates the change.** The same test fails at the base, and the change neither worsens the defect nor claims to fix it. Your copy holds the base commit: check it out in a clone under your scratch directory. Keep the test in your refuted directory and list the defect as a P3.
 - **Could not verify.** Say what each run returned or what stopped you, such as a tool that is not installed. Then say what breaks if the suspect is true, so a person can see why it blocks.
 
 ## Limits
@@ -72,10 +75,13 @@ S<n> proven: P<n> (<the ranking rule>), <file:line, as the finding gives it>
 S<n> refuted: P<n> (<the ranking rule>), <the input the test gives the code, and why its pass clears the suspect>
   Proof test: <the test in your refuted directory>
 S<n> could not verify: P<n> (<the ranking rule>), <file:line, what breaks if it is true, what you tried, and what stopped you>
+S<n> predates: P3 (the base has it), <file:line, as the finding gives it>
+  Proof test: <the test in your refuted directory that fails at the base too>
 S<n> noted: P3 (<the ranking rule>), <file:line, as the finding gives it>
 ```
 
 - Write a finding for each defect you proved and each P3. A refuted or unverified one gets its `Suspects:` line alone.
+- A suspect handed to you as a P1 or P2 blocks until you prove it, refute it, or show it predates the change. When you find that nothing can reach it, say so in the finding and keep its rank: a person decides.
 - Every suspect gets a line. One that held several defects gets a line for each.
 - Leave `Proof test:` out when the proof was not a test.
 - `<file>` is the path inside the repository, as `git diff --name-only` prints it. `<line>` is the line at the head where the defect lives, read from the head file and never counted from a hunk header.

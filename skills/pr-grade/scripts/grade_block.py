@@ -132,7 +132,7 @@ SKIPPED = 'not applicable: skipped by grade_prep.py --skip'
 OFF = '(off)'
 # A line of the `Suspects:` field: `S3 proven: ...`, `S3 - Proven, ...`, `S3. could not verify ...`.
 SUSPECT = re.compile(r'^S(\d+)\b[ \t]*[.:)-]?[ \t]*(.*)$')
-VERDICT = re.compile(r'^(proven|refuted|could not verify|noted)\b[ \t]*[:,.-]?[ \t]*(.*)$', re.I)
+VERDICT = re.compile(r'^(proven|refuted|could not verify|noted|predates)\b[ \t]*[:,.-]?[ \t]*(.*)$', re.I)
 FILE_LINE = re.compile(r'([^\s`(]+?):(\d+)')
 
 
@@ -665,8 +665,12 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                 # An open claim outranks a clearance, even another grader's; only a proof outranks it.
                 if not status.get(lens, '').startswith('P'):
                     status[lens] = f'open claim from {group}'
-        outside += [f'{group}: {item}' for item in fields.get('Outside my lenses', [])
-                    if item.lower().rstrip('.') != 'none']
+        raised = [item for item in fields.get('Outside my lenses', []) if item.lower().rstrip('.') != 'none']
+        if read_first:
+            # No other grader holds the lens it belongs to, so it stands as an open claim.
+            open_claims += [(group, BULLET.sub('', item), blocks(item)) for item in raised]
+        else:
+            outside += [f'{group}: {item}' for item in raised]
         # A field `cleared_field` refuses clears nothing, so each lens its grader holds reads unaccounted.
         verified = cleared_field(fields.get('Verified and clear', [])) or {}
         for lens in held:
@@ -740,8 +744,9 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                        shared_count, sum(1 for anchor in anchor_notes if anchor), unchecked, pathless,
                        unread_suspects=unread_suspects, no_finding=no_finding)
     if read_first:
-        # Each P1 and P2 had its one attempt, and any left open holds the score below 5 as it stands.
-        settle = to_settle(meta, {}, [], [], 0, 0, 0, None, 0, unread_suspects=unread_suspects, no_finding=no_finding)
+        # Each P1 and P2 had its one attempt, and any left open holds the score below 5 as it stands. The outside-input
+        # lens, when it ran, still has to account for itself.
+        settle = to_settle(meta, status, unapplied, [], 0, 0, 0, None, 0, unread_suspects=unread_suspects, no_finding=no_finding)
     if settle:
         out += ['left to your judgment; settle each, then edit only the lines it touches in the block below:']
         out += [f'  {item}' for item in settle]
@@ -802,7 +807,8 @@ def settle_suspects(group: str, handed: int, report: dict, roots: tuple[str, ...
     `proven` line must name a finding of its report at the finding's file:line, and one ranked P3 prints its reason,
     for the coordinator to re-rank. A `noted` line, a P3 a read-first prover lists with no proof, must name a P3 finding.
     `ranks` holds the rank each suspect was handed with, when another agent ranked it: one handed as a P1 or P2 that comes
-    back a P3 is an open claim that blocks, unless a proof test refuted it. Each handed suspect with no line the merge reads goes on `unread`, and a proven
+    back a P3 is an open claim that blocks, unless a proof test refuted it, or a `predates` line names one under `refuted/`
+    that fails at the base too. Each handed suspect with no line the merge reads goes on `unread`, and a proven
     one naming no finding on `no_finding`, so the block's Score stays a floor."""
     claims, read, unverdicted = [], set(), set()
 
@@ -818,7 +824,9 @@ def settle_suspects(group: str, handed: int, report: dict, roots: tuple[str, ...
             unverdicted.add(suspect['number'])
             continue
         read.add(suspect['number'])
-        if verdict != 'refuted' and lowered(suspect['number'], suspect['rank']):
+        # A defect the base has too, shown by a kept test that fails there, is a note whatever it was handed as.
+        predates = verdict == 'predates' and _refuting(suspect['proofs'], proofs) is not None
+        if verdict != 'refuted' and not predates and lowered(suspect['number'], suspect['rank']):
             claims.append((f"{sid} was ranked {ranks[suspect['number'] - 1]} and came back P3: {text}", True))
             lines.append(f"  {group} {sid} came back below the {ranks[suspect['number'] - 1]} it was handed as: see could not verify")
         elif verdict == 'could not verify':
@@ -841,12 +849,17 @@ def settle_suspects(group: str, handed: int, report: dict, roots: tuple[str, ...
             at = [f for f in report['findings'] for file, line in cited if f['file'] == file and f['start'] <= line <= f['end']]
             # Two findings can share a line: the one at the rank the suspect's line gives is its finding.
             finding = next((f for f in at if f['rank'] == suspect['rank']), at[0] if at else None)
-            if finding is None or (verdict == 'noted' and finding['rank'] != 'P3'):
+            if finding is None or (verdict in ('noted', 'predates') and finding['rank'] != 'P3'):
                 no_finding.append(f'{group} {sid}')
                 lines.append(f'  {group} {sid} {verdict}, names no '
-                             + ('P3 ' if verdict == 'noted' else '') + f'finding in its report: {text}')
-            elif verdict == 'noted':
-                lines.append(f"  {group} {sid} noted, P3 at {finding['where']}: {text}")
+                             + ('P3 ' if verdict in ('noted', 'predates') else '') + f'finding in its report: {text}')
+            elif not predates and lowered(suspect['number'], finding['rank']):
+                # The suspect's own line may name no rank, or its old one, while its finding is a P3.
+                claims.append((f"{sid} was ranked {ranks[suspect['number'] - 1]} and came back P3: {finding['title']}", True))
+                lines.append(f"  {group} {sid} came back below the {ranks[suspect['number'] - 1]} it was handed as: see could not verify")
+            elif verdict in ('noted', 'predates'):
+                how = 'predates the change' if predates else 'noted'
+                lines.append(f"  {group} {sid} {how}, P3 at {finding['where']}: {text}")
             elif finding['rank'] == 'P3':
                 lines.append(f"  {group} {sid} proven, P3 at {finding['where']}: {text}  "
                              '(P3: re-rank it if its reason does not hold)')

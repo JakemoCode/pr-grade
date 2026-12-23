@@ -196,6 +196,16 @@ class StepsTest(Repository):
         self.assertIn('\nScore: 5/5\n', out)
         self.assertIn('S1 predates the change, P3 at a.py:3', out)
 
+    def test_a_path_with_a_space_is_read_and_a_mistyped_tag_is_not_part_of_one(self) -> None:
+        def file(line: str) -> str | None:
+            found = grade_block.read_report(line + '\n')['findings']
+            return found[0]['file'] if found else None
+        self.assertEqual(file('P2 L9 my file.py:3 - x'), 'my file.py')
+        self.assertEqual(file('P2 L9, L16 docs/my file.py:3 in f - x'), 'docs/my file.py')
+        for line in ('P3 L9/L16 a.py:3 - x', 'P3 L16 (L9) a.py:3 - x', 'P2 L9 a.py:3, b.py:4 - x', 'P2 late write at a.py:3 - x'):
+            with self.subTest(line=line):
+                self.assertIsNone(file(line))
+
     def test_all_p3s_need_no_prover_and_score_five(self) -> None:
         out = self.ranked(7, ''.join(f'S{n} P3 L11 a.py:{n + 1} - nit {n}\n' for n in range(1, 8)))
         self.assertNotIn('pr-grade:prove agent per line', out)

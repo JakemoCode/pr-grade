@@ -20,6 +20,7 @@ class MergeMessagesTest(Repository):
         git(self.root, 'add', '.')
         git(self.root, 'commit', '-qm', 'more')
         root = self.grade_root(self.run_step('rank', str(self.read(self.items(1)))))
+        (root / 'outside-input' / 'grade.md').unlink(missing_ok=True)
         (root / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nx\n\nSuspects:\nS1 noted: P3 (c), a.py:2\n')
         return grade_block.merge(root)
 

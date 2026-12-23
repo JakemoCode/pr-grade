@@ -35,6 +35,7 @@ class NotesTest(base.Repository):
     def test_a_silent_outside_grader_is_not_asked_for_suspects(self) -> None:
         root = self.outside()
         (root / 'prove' / 'grade.md').write_text(SETTLED)
+        (root / 'outside-input' / 'grade.md').unlink()
         self.assertNotIn('outside-input  (no report)', base.grade_block.merge(root))
 
     def test_a_lens_grade_still_asks_about_a_noted_line(self) -> None:

@@ -17,8 +17,7 @@ class ListedOutsideTest(unittest.TestCase):
         for tail in TAILS:
             with self.subTest(tail=tail), tempfile.TemporaryDirectory() as tmp:
                 (Path(tmp) / 'first-read.md').write_text('1. bug one in a.py\n\n' + tail)
-                items, rest = read_first.suspects(Path(tmp))
-                self.assertEqual(len(items), 2, f'left unranked in rest: {rest!r}')
+                self.assertEqual(len(read_first.suspects(Path(tmp))), 2)
 
 
 if __name__ == '__main__':

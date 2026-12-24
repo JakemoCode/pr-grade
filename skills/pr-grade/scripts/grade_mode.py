@@ -48,6 +48,7 @@ import argparse
 import fnmatch
 import importlib.util
 import json
+import locale
 import os
 import posixpath
 import re
@@ -98,9 +99,10 @@ NO_ORDINARY = (f'notice: no `ordinary` key in {CONFIG}, so unclassified code rai
                'list ordinary code there to grade it in-thread')
 
 
-def _git(root: Path, *args: str) -> str:
-    # A diff holds the changed files' own bytes, and a file need not be UTF-8.
-    return subprocess.run(['git', *args], cwd=root, capture_output=True, encoding='utf-8', errors='replace', check=True).stdout
+def _git(root: Path, *args: str, errors: str = 'strict') -> str:
+    """What git prints. Strict, since a path that does not decode names no file: only a call that reads the contents of files,
+    whose bytes may be in any encoding, passes another `errors`."""
+    return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, errors=errors, check=True).stdout
 
 
 def stat_or_none(path: Path, follow: bool = True) -> os.stat_result | None:
@@ -165,15 +167,21 @@ def code_files(changed: list[str], config: dict) -> list[str]:
 def silent_reasons(changed: list[str], root: Path, config: dict, named: dict[str, str] | None = None) -> dict[str, str]:
     """Each changed silent-failure file, with why it is one, unclassified code included. `named` maps
     exact paths a caller knows are silent to the reason, for a repository that embeds this selector. A
-    failing `silentCommand` stops the run with its own message: a grade picked without it could be too
-    cheap."""
+    failing `silentCommand`, or one that prints a path that does not decode, stops the run with its own message: a grade picked
+    without it could be too cheap."""
     listed: set[str] = set()
     if config['silentCommand']:
-        run = subprocess.run(config['silentCommand'], shell=True, cwd=root, capture_output=True, encoding='utf-8',
-                             errors='replace')
+        run = subprocess.run(config['silentCommand'], shell=True, cwd=root, capture_output=True)
+        encoding = locale.getpreferredencoding(False)
         if run.returncode != 0:
-            sys.exit(f"silentCommand failed (exit {run.returncode}): {run.stderr.strip() or run.stdout.strip()}")
-        listed = set(run.stdout.split())
+            said = (run.stderr.strip() or run.stdout.strip()).decode(encoding, 'replace')
+            sys.exit(f'silentCommand failed (exit {run.returncode}): {said}')
+        try:
+            listed = set(run.stdout.decode(encoding).split())
+        except UnicodeDecodeError as failed:
+            wrong = run.stdout.split(b'\n')[run.stdout.count(b'\n', 0, failed.start)]
+            sys.exit(f'silentCommand printed a path that is not {encoding}: {ascii(wrong)[2:-1]}. No changed file would match it, and '
+                     f'the grade could be too cheap. Print each path in {encoding}, unquoted.')
     named = named or {}
     code = set(code_files(changed, config))
     # A caller that embeds the selector may build its config without this key.
@@ -240,7 +248,7 @@ def changed_lines(base: str, root: Path, head: str | None = None) -> dict[str, l
     ranges are those of the commits from the fork to `head` alone."""
     fork = _git(root, 'merge-base', base, head or 'HEAD').strip()
     diff = _git(root, '-c', 'core.quotePath=false', 'diff', '-U0', '--no-renames', '--no-color', '--no-ext-diff',
-                '--src-prefix=a/', '--dst-prefix=b/', fork, *([head] if head else []))
+                '--src-prefix=a/', '--dst-prefix=b/', fork, *([head] if head else []), errors='surrogateescape')
     ranges: dict[str, list[tuple[int, int]] | None] = {}
     path, in_header = None, False
     for line in diff.splitlines():
@@ -265,6 +273,9 @@ def changed_lines(base: str, root: Path, head: str | None = None) -> dict[str, l
             if hunk and path is not None:
                 start, count = int(hunk[1]), int(hunk[2]) if hunk[2] is not None else 1
                 ranges[path].append((start, start + count - 1) if count else (max(start, 1), start + 1))
+    if undecoded := [path for path in ranges if re.search('[\udc80-\udcff]', path)]:
+        sys.exit(f'a changed file has a name that is not {locale.getpreferredencoding(False)}, which pr-grade cannot grade: '
+                 f"{', '.join(map(ascii, undecoded))}. Rename it.")
     if head:
         return ranges
     for untracked in _git(root, '-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard').splitlines():

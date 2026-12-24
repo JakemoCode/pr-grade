@@ -293,9 +293,9 @@ def prompt_lens_text(held: list[str], skill: tuple[str, str] | None, skill_path:
     return '\n'.join(['', '===== lens text =====', '', ' '.join(notes), '', *parts])
 
 
-def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    # `git grep` prints the lines of every file it searches, and a file need not be UTF-8.
-    return subprocess.run(['git', *args], cwd=root, capture_output=True, encoding='utf-8', errors='replace', check=check)
+def git(root: Path, *args: str, check: bool = True, errors: str = 'strict') -> subprocess.CompletedProcess:
+    """`errors` is strict but for a call that prints the contents of files, as grade_mode's is."""
+    return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, errors=errors, check=check)
 
 
 def slug(name: str) -> str:
@@ -418,8 +418,8 @@ def callers(root: Path, head: str, names: dict[str, list[str]], config: dict,
     for name, defined in sorted(names.items()):
         # -F: a name is a fixed string. As a regex, `items$` matches a line that ends in `items`.
         run = git(root, '-c', 'core.quotePath=false', 'grep', '-n', '-a', '-F', '-w', '-e', name, head, '--', '.',
-                  *VENDORED, check=False)
-        # `<sha>:<path>:<line>:<text>`, and only the location is kept.
+                  *VENDORED, check=False, errors='replace')
+        # `<sha>:<path>:<line>:<text>`, and only the location is kept. The text may be in any encoding.
         hits = [':'.join(line.split(':', 3)[1:3]) for line in run.stdout.splitlines()]
         hits = [hit for hit in hits if hit not in defined and code_or_test(hit.rsplit(':', 1)[0])]
         near = [hit for hit in hits if inside and inside(hit.rsplit(':', 1)[0])]

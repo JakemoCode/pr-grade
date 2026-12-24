@@ -651,10 +651,17 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
     read_first = meta['mode'] == grade_mode.READ_FIRST
     findings: list[dict] = []
     open_claims, outside, scores, out = [], [], [], []
-    suspect_lines, unread_suspects, no_finding, unread_lines = [], [], [], []
+    suspect_lines, unread_suspects, no_finding, unread_lines, changed = [], [], [], [], []
+    # A report whose notes `rank` handed on is read as `rank` read it, so what was ranked is what counts.
+    ranked = meta.get('reports') or {}
     for group, held in meta['groups'].items():
         path = proof_root / group / 'grade.md'
-        if group in given:
+        if group in ranked:
+            report = read_report(ranked[group], roots)
+            now = given.get(group) or (path.read_text(encoding='utf-8', errors='replace') if path.is_file() else None)
+            if now != ranked[group]:
+                changed.append(group)
+        elif group in given:
             report = read_report(given[group], roots)
         elif path.is_file():
             report = read_report(path.read_text(), roots)
@@ -699,8 +706,8 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                     status[lens] = f'open claim from {group}'
         raised = outside_items(fields)
         if read_first:
-            # `rank` hands these on as suspects, which their provers settle. One added since stands as an open claim.
-            open_claims += [(group, item, blocks(item)) for item in raised[meta.get('sideNotes', 0):]]
+            # `rank` handed a ranked report's on as suspects, which their provers settle. Any other's stands as an open claim.
+            open_claims += [(group, item, blocks(item)) for item in raised if group not in ranked]
         else:
             outside += [f'{group}: {item}' for item in raised]
         # A field `cleared_field` refuses clears nothing, so each lens its grader holds reads unaccounted.
@@ -723,7 +730,8 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
              if unapplied else blocking_findings[0]['title'] if blocking_findings
              else next((claim for _, claim, blocking in open_claims if blocking), None)
              or (f"no verdict on {'; '.join(unread_suspects)}" if read_first and unread_suspects else None)
-             or (f'a line opens with a P1 or P2 and reads as no finding: {unread_lines[0]}' if unread_lines else None))
+             or (f'a line opens with a P1 or P2 and reads as no finding: {unread_lines[0]}' if unread_lines else None)
+             or (f"{', '.join(changed)} changed its report after it was ranked" if changed else None))
     if not read_first:
         out += ['reports: ' + (', '.join(scores) or 'none'), '', 'lenses:']
         out += [f'  {lens}  {status.get(lens, "not held by any grader")}' for lens in lenses]
@@ -783,6 +791,8 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
         # lens, when it ran, still has to account for itself.
         settle = to_settle(meta, status, unapplied, [], 0, 0, 0, None, 0, unread_suspects=unread_suspects, no_finding=no_finding,
                            unread_lines=unread_lines)
+        settle += [f'{group} changed its report after `rank` read it, so what was ranked is not what it says now. The ranked text is '
+                   'under `reports` in grade.json: run `read` again, unless the change was a slip you can put back' for group in changed]
     if settle:
         out += ['left to your judgment; settle each, then edit only the lines it touches in the block below:']
         out += [f'  {item}' for item in settle]

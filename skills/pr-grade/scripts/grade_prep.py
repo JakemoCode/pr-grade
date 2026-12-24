@@ -417,7 +417,7 @@ def callers(root: Path, head: str, names: dict[str, list[str]], config: dict,
 
     for name, defined in sorted(names.items()):
         # -F: a name is a fixed string. As a regex, `items$` matches a line that ends in `items`.
-        run = git(root, '-c', 'core.quotePath=false', 'grep', '-n', '-a', '-F', '-w', '-e', name, head, '--', '.',
+        run = git(root, '-c', 'core.quotePath=false', 'grep', '--no-color', '-n', '-a', '-F', '-w', '-e', name, head, '--', '.',
                   *VENDORED, check=False, errors='replace')
         # `<sha>:<path>:<line>:<text>`, and only the location is kept. The text may be in any encoding, or a binary file's, whose
         # own line breaks start pieces that name no location.

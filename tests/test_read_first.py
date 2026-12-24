@@ -258,13 +258,32 @@ class MergeTest(Repository):
 
 
 class OutsideInputTest(Repository):
-    def change(self, line: str, name: str = 'web.py') -> Path:
+    def change(self, line: str, name: str = 'web.py', report: str = '') -> Path:
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(line + '\n')
         git(self.root, 'add', '.')
         git(self.root, 'commit', '-qm', 'more')
-        return self.grade_root(self.run_step('rank', str(self.read(self.items(1)))))
+        root = self.read(self.items(1))
+        if report:
+            (self.outside / 'grade.md').write_text(report)
+        return self.grade_root(self.run_step('rank', str(root)))
+
+    def test_the_lens_must_report_and_its_finding_blocks(self) -> None:
+        line, settled = "host = request.headers['Referer']", (
+            'P3 L11 a.py:2 - a nit\nIt repeats.\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
+        clear = ('Score: 5/5\nBlocking: nothing\nVerified and clear:\nL17 (walked Referer to 1 sink)\nCould not verify: none\n')
+        root = self.change(line, report=clear)
+        (root / 'prove' / 'grade.md').write_text(settled)
+        out = grade_block.merge(root)
+        self.assertRegex(out, r'(?m)^Score: 5/5$')
+        self.assertIn('L17 (walked Referer to 1 sink)', out)
+        (root / 'outside-input' / 'grade.md').unlink()
+        self.assertNotRegex(grade_block.merge(root), r'(?m)^Score: 5/5$')
+        root = self.change(line, 'b2.py', 'Score: 4/5\nBlocking: x\nP2 L17 web.py:1 - a forged Referer passes\nIt passes.\n'
+                                          'Verified and clear:\nCould not verify: none\n')
+        (root / 'prove' / 'grade.md').write_text(settled)
+        self.assertRegex(grade_block.merge(root), r'(?m)^Score: 4/5$')
 
     def test_a_change_that_reads_outside_input_gets_the_lens(self) -> None:
         root = self.change("host = request.headers['Referer']")
@@ -290,40 +309,6 @@ class OutsideInputTest(Repository):
                 root = self.change(line, name)
                 self.assertEqual('outside-input' in json.loads((root / 'grade.json').read_text())['groups'], runs)
                 self.assertEqual('L17 (off)' in grade_block.merge(root), not runs)
-
-    def test_a_bug_the_lens_saw_outside_its_topic_is_never_dropped(self) -> None:
-        root = self.change("host = request.headers['Referer']")
-        (root / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nIt repeats.\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
-        (root / 'outside-input' / 'grade.md').write_text(
-            'Score: 5/5\nVerified and clear:\nL17 (walked Referer)\nCould not verify: none\n'
-            'Outside my lenses:\n- L9, P1, web.py:1: a missing header crashes the handler\n')
-        out = grade_block.merge(root)
-        self.assertRegex(out, r'(?m)^Score: 4/5$')
-        self.assertRegex(out, r'(?m)^Could not verify: .*a missing header crashes the handler')
-
-    def test_only_a_p3_the_lens_saw_outside_its_topic_leaves_the_score(self) -> None:
-        root = self.change("host = request.headers['Referer']")
-        (root / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nIt repeats.\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
-        lens = ('Score: 5/5\nVerified and clear:\nL17 (walked Referer)\nCould not verify: none\n'
-                'Outside my lenses:\n- L11, {}a.py:2: it repeats\n')
-        for rank, score in (('P3, ', '5/5'), ('P2, ', '4/5'), ('', '4/5')):
-            with self.subTest(rank=rank):
-                (root / 'outside-input' / 'grade.md').write_text(lens.format(rank))
-                self.assertRegex(grade_block.merge(root), rf'(?m)^Score: {score}$')
-
-    def test_the_lens_must_report_and_its_finding_blocks(self) -> None:
-        root = self.change("host = request.headers['Referer']")
-        (root / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nIt repeats.\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
-        lens = root / 'outside-input' / 'grade.md'
-        lens.unlink()
-        self.assertNotRegex(grade_block.merge(root), r'(?m)^Score: 5/5$')
-        lens.write_text('Score: 5/5\nBlocking: nothing\nVerified and clear:\nL17 (walked Referer to 1 sink)\nCould not verify: none\n')
-        out = grade_block.merge(root)
-        self.assertRegex(out, r'(?m)^Score: 5/5$')
-        self.assertIn('L17 (walked Referer to 1 sink)', out)
-        lens.write_text('Score: 4/5\nBlocking: x\nP2 L17 web.py:1 - a forged Referer passes\nIt passes.\nVerified and clear:\n'
-                        'Could not verify: none\n')
-        self.assertRegex(grade_block.merge(root), r'(?m)^Score: 4/5$')
 
 
 class CheckTest(unittest.TestCase):

@@ -24,9 +24,8 @@ class RepositoryL17Test(Repository):
         git(self.root, 'commit', '-qm', 'more')
         root = self.grade_root(self.run_step('rank', str(self.read(self.items(1)))))
         (root / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nx\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
-        (root / 'outside-input' / 'grade.md').write_text(
-            'Score: 5/5\nVerified and clear:\nL17 (walked Referer to 1 sink)\nCould not verify: none\n')
         line = next(x for x in grade_block.merge(root).splitlines() if x.startswith('Verified and clear:'))
+        self.assertIn('L18 (no outside value read or forwarded)', line)
         self.assertIn('L17 (off)', line, 'the repository L17, Tenant isolation, reads as walked: ' + line)
 
 

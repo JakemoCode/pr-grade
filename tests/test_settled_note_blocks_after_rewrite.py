@@ -27,8 +27,6 @@ class SettledNoteTest(base.Repository):
         (self.outside / 'grade.md').write_text(SECOND)
         grade = self.grade_root(self.run_step('rank', str(root)))
         (grade / 'prove' / 'grade.md').write_text(SETTLED)
-        # Whatever the wording of a ranked note becomes, its verdict stands.
-        (grade / 'outside-input' / 'grade.md').write_text(SECOND.replace('is read', 'gets read'))
         out = grade_block.merge(grade)
         self.assertRegex(out, r'(?m)^Score: 5/5$', 'a note ranked and settled as P3 blocks again:\n'
                          + out[out.index('## Grade'):])

@@ -5,10 +5,14 @@
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import os
 import re
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -49,13 +53,30 @@ class SideNotesTest(base.Repository):
         (root / 'prove' / 'grade.md').write_text(SETTLED.replace('S3 noted: P3 (cleanup), a.py:2\n', ''))
         self.assertNotRegex(grade_block.merge(root), r'(?m)^Score: 5/5$')
 
-    def test_a_note_written_after_the_ranking_still_blocks(self) -> None:
+    def test_a_note_written_after_the_ranking_holds_the_score(self) -> None:
         root = self.grade_root(self.run_step('rank', str(self.noted())))
         (root / 'prove' / 'grade.md').write_text(SETTLED)
         (root / 'outside-input' / 'grade.md').write_text(LENS + NOTES + '- L9, P1, c.py:5: the row is deleted twice\n')
         out = grade_block.merge(root)
-        self.assertRegex(out, r'(?m)^Score: 4/5$')
-        self.assertRegex(out, r'(?m)^Could not verify: guess: L9, P1, c\.py:5: the row is deleted twice$')
+        self.assertNotRegex(out, r'(?m)^Score: 5/5$')
+        self.assertIn('outside-input changed its report', out)
+
+    def test_a_report_given_by_hand_is_held_to_what_was_ranked(self) -> None:
+        root = self.grade_root(self.run_step('rank', str(self.noted())))
+        (root / 'prove' / 'grade.md').write_text(SETTLED)
+        (root / 'outside-input' / 'grade.md').unlink()
+        self.assertRegex(grade_block.merge(root, {'outside-input': LENS + NOTES}), r'(?m)^Score: 5/5$')
+        out = grade_block.merge(root, {'outside-input': LENS + NOTES + '- L9, P1, c.py:5: the row is deleted twice\n'})
+        self.assertNotRegex(out, r'(?m)^Score: 5/5$')
+        self.assertIn('outside-input changed its report', out)
+
+    def test_a_grade_left_idle_for_a_week_can_still_be_ranked(self) -> None:
+        root = self.noted()
+        old = time.time() - 30 * 24 * 3600
+        for path in [self.outside.parent, *self.outside.parent.rglob('*')]:
+            os.utime(path, (old, old), follow_symlinks=False)
+        grade = self.grade_root(self.run_step('rank', str(root)))
+        self.assertTrue((grade / 'outside-input' / 'grade.md').is_file() and (grade / 'prove' / 'prompt.md').is_file())
 
     def test_the_ranking_waits_for_the_grader(self) -> None:
         root = self.read(self.items(1))
@@ -75,13 +96,37 @@ class SideNotesTest(base.Repository):
                          'verify: none', 'verify:\n- L17, P2, a.py:3: a forged id may pass')):
             with self.subTest(text=text):
                 (self.outside / 'grade.md').write_text(text + 'none\n')
-                self.assertEqual(read_first.side_notes(read_first.load_state(root)), [])
+                self.assertEqual(read_first.side_notes(read_first.load_state(root))[1], [])
 
     def test_a_grade_is_handed_out_once(self) -> None:
         root = self.noted()
         grade = self.grade_root(self.run_step('rank', str(root)))
         self.assertIn(str(grade), self.run_step('rank', str(root), ok=False))
         self.assertTrue((grade / 'outside-input' / 'grade.md').is_file())
+
+    def test_a_failed_hand_out_keeps_what_was_there(self) -> None:
+        root = self.noted()
+        kept = self.outside / 'proofs' / 'forged.py'
+        kept.write_text('assert False\n')
+        held = self.outside.parent / 'prove' / 'mine.txt'
+        held.parent.mkdir()
+        held.write_text('here first')
+        self.run_step('rank', str(root), ok=False)
+        self.assertTrue(kept.is_file() and held.is_file() and (self.outside / 'grade.md').is_file())
+        held.unlink()
+        held.parent.rmdir()
+        self.grade_root(self.run_step('rank', str(root)))
+
+    def test_a_ranking_step_that_fails_late_leaves_no_half_made_grade(self) -> None:
+        root = self.noted()
+        real, read_first.numbered = read_first.numbered, None  # the prompt fails after the copies are made
+        self.addCleanup(setattr, read_first, 'numbered', real)
+        with self.assertRaises(TypeError), contextlib.redirect_stdout(io.StringIO()):
+            read_first.rank(root)
+        read_first.numbered = real
+        self.assertEqual(sorted(path.name for path in self.outside.parent.iterdir() if path.is_dir()), ['outside-input'])
+        self.assertFalse((self.outside.parent / 'grade.json').exists())
+        self.grade_root(self.run_step('rank', str(root)))
 
     def test_a_split_prover_is_told_who_reported_what(self) -> None:
         root = self.noted(bugs=7)
@@ -95,7 +140,7 @@ class SideNotesTest(base.Repository):
     def test_a_root_another_version_made_is_refused_in_words(self) -> None:
         root = self.read(self.items(1))
         state = json.loads((root / 'read.json').read_text())
-        del state['outsideRoot']
+        del state['gradeRoot']
         (root / 'read.json').write_text(json.dumps(state))
         out = self.run_step('rank', str(root), ok=False)
         self.assertNotIn('Traceback', out)

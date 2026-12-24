@@ -82,13 +82,23 @@ class NonUtf8Test(unittest.TestCase):
 
     def test_the_replay_reads_such_a_file_at_a_commit(self) -> None:
         self.finish(latin=True)
-        self.assertIn('return total(2)  # caf', history_replay.git(self.root, 'show', 'HEAD:old.py').stdout)
-        self.assertIn('+    return total(2)', history_replay.git(self.root, 'diff', 'main', 'HEAD').stdout)
+        self.assertIn('return total(2)  # caf', history_replay.git(self.root, 'show', 'HEAD:old.py', errors='replace').stdout)
+        fmt = {'records': r'(?P<kind>return) total', 'values': r'total\((?P<value>\d)\)', 'check': [sys.executable, '-c', 'print([[]])']}
+        found, _ = history_replay.instances(self.root, 'main', {**fmt, 'instances': [{'files': 'old.py'}]}, None)
+        self.assertEqual([path for path, _ in found], ['old.py'])
+        self.assertIn('return total(1)  # caf', found[0][1])
+        # The base file already writes this kind of record, which only reading it can show.
+        self.assertIn('adds no kind of record', history_replay.transplant(
+            self.root, git(self.root, 'rev-parse', 'main'), 'HEAD', fmt, [], [], self.temp)[0])
 
     def test_what_a_repositorys_own_commands_print_need_not_be_utf_8(self) -> None:
         self.finish(latin=False)
-        config = {**grade_mode.DEFAULTS, 'ordinary': ['*.py'], 'silentCommand': "printf 'a.py\\n\\351\\n'"}
-        self.assertEqual(grade_mode.silent_reasons(['a.py'], self.root, config), {'a.py': 'named by silentCommand'})
+        for command, told in (("printf 'caf\\351.py\\n'", r"caf\\xe9\.py"),
+                              # The first line decodes, and holds the byte the second fails on.
+                              ("printf '\\303\\251.py\\nx\\251.py\\n'", r": x\\xa9\.py\. No changed"), ("printf 'no list caf\\351' >&2; exit 3", r'exit 3\): no list caf')):
+            config = {**grade_mode.DEFAULTS, 'ordinary': ['*.py'], 'silentCommand': command}
+            with self.subTest(command=command), self.assertRaisesRegex(SystemExit, told):
+                grade_mode.silent_reasons(['a.py'], self.root, config)
         reader = {'check': [sys.executable, '-c', "import sys; sys.stderr.buffer.write(b'caf\\xe9 is no record'); sys.exit(1)"]}
         with self.assertRaisesRegex(RuntimeError, 'is no record'):
             history_replay.check(self.root, reader, self.root, ['x'], self.temp)

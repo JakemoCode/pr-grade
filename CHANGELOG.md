@@ -16,6 +16,9 @@ A repository may hold a file that is not UTF-8, and a change may touch one.
   - **Seen on:** the re-grades of 0.22.0 and 0.22.1, whose searches reached a test fixture in this repository.
 - `skills/pr-grade/scripts/grade_mode.py`: changed a `silentCommand` that prints a path that does not decode to stop with a message that names it, in place of a traceback.
 - `skills/pr-grade/scripts/history_replay.py`: changed how it reads what a format's reader prints, to replace a byte that does not decode.
+- `skills/pr-grade/scripts/near_miss.py`: changed the near-miss table to escape a lone surrogate in a pattern, such as half of an emoji's range.
+  - **Before:** a Python change that added such a pattern stopped `near_miss.py` and `grade_prep.py` with a `UnicodeEncodeError`.
+  - **Seen on:** this release's own re-grade.
 
 ## 0.22.1
 

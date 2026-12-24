@@ -376,6 +376,22 @@ def outside_items(fields: dict[str, list[str]]) -> list[str]:
     return [item for item in items if item.lower().rstrip('.') != 'none']
 
 
+def to_rewrite(report: dict, lens: str) -> list[str]:
+    """What a report from the grader of `lens` alone holds that its reader would lose, one line each: a P1 or P2 that reads as
+    no finding, a line under a lens it does not hold, and `lens` itself neither cleared, found against, nor left open."""
+    fields = report['fields']
+    wrong = [f'write this as a finding, `P<n> L<k> <file>:<line> in <symbol> - <title>`, or open it with another word: {line}'
+             for line in report['unread']]
+    wrong += [f'write this as an item under `Outside my lenses`, with a bullet: {name}: {" ".join(lines)}'
+              for name, lines in fields.items() if LENS_ID.fullmatch(name) and name != lens]
+    if not (lens in (cleared_field(fields.get('Verified and clear', [])) or {})
+            or any(found['rank'] != 'P3' and lens in (found['lenses'] or [lens]) for found in report['findings'])
+            or any(blocks(claim) and lens in LENS_ID.findall(claim) for claim in fields.get('Could not verify', []))):
+        wrong.append(f'account for {lens}: clear it under `Verified and clear` as `{lens} (<what you walked>)`, or give its finding '
+                     'or its open claim')
+    return wrong
+
+
 def _opens_item(line: str, field: str, above: str) -> bool:
     """Whether an indented line starts an item of `field` rather than continuing `above`. Only under
     `Could not verify` does a split count against the score, so only there is a possessive lens id prose,
@@ -683,8 +699,8 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                     status[lens] = f'open claim from {group}'
         raised = outside_items(fields)
         if read_first:
-            # `rank` hands these on as suspects, which their provers settle. One it never saw stands as an open claim.
-            open_claims += [(group, item, blocks(item)) for item in raised if item not in meta.get('sideNotes', [])]
+            # `rank` hands these on as suspects, which their provers settle. One added since stands as an open claim.
+            open_claims += [(group, item, blocks(item)) for item in raised[meta.get('sideNotes', 0):]]
         else:
             outside += [f'{group}: {item}' for item in raised]
         # A field `cleared_field` refuses clears nothing, so each lens its grader holds reads unaccounted.

@@ -31,6 +31,7 @@ import importlib.util
 import json
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -137,17 +138,17 @@ def read(args: argparse.Namespace) -> None:
         roots += [made[0]] if made else []
         state['outsideRoot'] = str(made[0]) if made else None
         (where / STATE).write_text(json.dumps(state, indent=1) + '\n')
+        if refusable:
+            # `check` reads the base branch's config, so the branch that turns the setting on cannot use it.
+            print(f'warning: the base branch, {branch_base}, does not set `readFirst` to true in {grade_mode.CONFIG}, so '
+                  '`grade_block.py check` refuses the block this grade prints. Dispatch nothing below and grade with the lenses, '
+                  'unless no check reads the block. To drop what this made, remove: '
+                  f"{fields['remove']}{''.join(' ' + shlex.quote(str(root)) for root in roots[1:])}", file=sys.stderr)
         print_reads(state, where, fields if copying else None, notes, made)
     except BaseException:
         for root in roots:
             proof_dir.remove(root, drop_proofs=True)
         raise
-    if refusable:
-        # `check` reads the base branch's config, so the branch that turns the setting on cannot use it.
-        print(f'warning: the base branch, {branch_base}, does not set `readFirst` to true in {grade_mode.CONFIG}, so '
-              '`grade_block.py check` refuses the block this grade prints. Dispatch nothing below and grade with the lenses, unless no check reads the block. '
-              f"To drop what this made, remove: {fields['remove']}{''.join(' ' + shlex.quote(str(root)) for root in roots[1:])}",
-              file=sys.stderr)
 
 
 def outside_lens(root: Path, config: dict) -> str:
@@ -200,9 +201,16 @@ def print_reads(state: dict, where: Path, copy: dict[str, str] | None, notes: li
 
 def load_state(where: Path) -> dict:
     try:
-        return json.loads((where / STATE).read_text())
+        state = json.loads((where / STATE).read_text())
     except (OSError, ValueError) as failed:
         sys.exit(f'read_first: {where} is not a root `read_first.py read` printed: {failed}')
+    if 'outsideRoot' not in state:
+        sys.exit(f'read_first: another version of this script made {where}. Run `read` again.')
+    if 'handedOut' in state:
+        sys.exit(f"read_first: this grade was handed out already. Each prover's prompt is in {state['handedOut']}/<prover>/prompt.md, "
+                 f"and the merge line is: python3 {shlex.quote(str(HERE / 'grade_block.py'))} merge "
+                 f"{shlex.quote(state['handedOut'])}. To start over, run `read` again.")
+    return state
 
 
 def suspects(where: Path) -> list[str]:
@@ -221,15 +229,19 @@ def suspects(where: Path) -> list[str]:
 
 def side_notes(state: dict) -> list[str]:
     """Each defect the outside-input grader saw outside its lens, as it wrote it. No report stops the grade, since what it saw
-    has to be ranked with the reader's bugs."""
+    has to be ranked with the reader's bugs. So does one the merge would have to ask it about: nobody asks it again."""
     if not state['outsideRoot']:
         return []
     report = Path(state['outsideRoot']) / OUTSIDE_GROUP / 'grade.md'
     try:
-        return grade_block.outside_items(grade_block.read_report(report.read_text(encoding='utf-8'))['fields'])
+        read = grade_block.read_report(report.read_text(encoding='utf-8'))
     except (OSError, UnicodeDecodeError) as failed:
         sys.exit(f'read_first: no report from the outside-input grader at {report}: {failed}. When it stopped at its turn limit, '
                  'send it: "Stop investigating and write your report now, from what you have." Otherwise dispatch it again.')
+    if wrong := grade_block.to_rewrite(read, state['outsideLens']):
+        sys.exit('read_first: ask the outside-input grader, in one message, to write its report again, then run this again:\n  '
+                 + '\n  '.join(wrong))
+    return grade_block.outside_items(read['fields'])
 
 
 def numbered(items: list[str]) -> str:
@@ -285,12 +297,8 @@ def hand_out(read_root: Path, state: dict, jobs: dict[str, tuple[str, list[str]]
                 'groups': {**({'ranked': []} if listed else {}), **{name: [] for name in jobs},
                            **({OUTSIDE_GROUP: [lens]} if outside else {})},
                 'suspects': {name: len(items) for name, (_, items) in jobs.items()}, 'ranks': ranks or {},
-                'sideNotes': state['sideNotes']}
+                'sideNotes': len(state['sideNotes'])}
         (where / 'grade.json').write_text(json.dumps(meta, indent=1) + '\n')
-        if outside:
-            # The merge reads every group's directory here. `remove` never follows a link, so the grader's own root is what
-            # holds a proof test it kept.
-            (where / OUTSIDE_GROUP).symlink_to(Path(outside) / OUTSIDE_GROUP, target_is_directory=True)
         if listed:
             (where / 'ranked').mkdir()
             (where / 'ranked' / 'grade.md').write_text(listed, encoding='utf-8')
@@ -303,10 +311,22 @@ def hand_out(read_root: Path, state: dict, jobs: dict[str, tuple[str, list[str]]
         print(('\nWhen every one has returned, run' if jobs else 'Nothing ranks P1 or P2, so nothing needs a proof. Run')
               + ' this and paste the block it prints:')
         print(f"merge: python3 {shlex.quote(str(HERE / 'grade_block.py'))} merge {shlex.quote(str(where))}")
-        print(f"remove: {fields['remove']} {shlex.quote(str(read_root))}" + (f' {shlex.quote(outside)}' if outside else ''))
+        print(f"remove: {fields['remove']} {shlex.quote(str(read_root))}")
+        if outside:
+            move_in(Path(outside), where)
+        (read_root / STATE).write_text(json.dumps({**state, 'handedOut': str(where)}, indent=1) + '\n')
     except BaseException:
         proof_dir.remove(where, drop_proofs=True)
         raise
+
+
+def move_in(outside: Path, where: Path) -> None:
+    """Move the outside-input grader's directory from the root `read` made into the grade's, so one root holds every report and
+    proof test, and the merge and `remove` see a whole grade or none. Its report names its files by path, so those move too."""
+    report = outside / OUTSIDE_GROUP / 'grade.md'
+    report.write_text(report.read_text(encoding='utf-8').replace(str(outside), str(where)), encoding='utf-8')
+    shutil.move(outside / OUTSIDE_GROUP, where / OUTSIDE_GROUP)
+    proof_dir.remove(outside, drop_proofs=True)
 
 
 def rank(where: Path) -> None:
@@ -380,10 +400,10 @@ def split(where: Path) -> None:
     listed = '\n\n'.join(f"{defect['line']}\nReported by a first read. Not proven: a P3 gets no proof." for defect in notes)
     jobs, ranks = {}, {}
     for number, group in enumerate(batches([defect for defect in defects if defect['rank'] != 'P3']), 1):
-        handed = [f"ranked {defect['line']}\nThe reader's words:\n{items[defect['suspect'] - 1]}" for defect in group]
+        handed = [f"ranked {defect['line']}\nAs reported:\n{items[defect['suspect'] - 1]}" for defect in group]
         ranks[f'prove-{number}'] = [defect['rank'] for defect in group]
         jobs[f'prove-{number}'] = ('prove each suspect. Each one is ranked, and the merge holds you to a P1 or P2: refute '
-                                   'it with a test, or it blocks. Settle the ranked defect alone when the reader wrote '
+                                   'it with a test, or it blocks. Settle the ranked defect alone when the report wrote '
                                    'of several.', handed)
     hand_out(where, state, jobs, listed + '\n' if listed else '', ranks)
 

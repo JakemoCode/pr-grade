@@ -11,7 +11,7 @@ You run scripts and dispatch agents. You never read the reader's report or the g
    ```
 
    When the branch did not leave `origin/main`, pass `--base <branch> --branch-base <branch>`. Dispatch every agent it prints, all in one message: the `pr-grade:scan` agent, and a `pr-grade:grade` agent when the change touches code. When it warns that the base branch does not set `readFirst`, as on the pull request that turns it on, dispatch nothing and grade with the lenses, from section 1 of `SKILL.md` on.
-2. When every one has returned, run the `rank:` line, and dispatch every `pr-grade:prove` agent it prints, all in one message.
+2. When every one has returned, run the `rank:` line, and dispatch every `pr-grade:prove` agent it prints, all in one message. When it refuses the outside-input grader's report, send that grader its message and run the line again.
 3. When it printed a `split:` line, run that once the ranker returns, and dispatch every agent it prints, all in one message. When the split refuses the ranks, send the ranker its message and run the line again.
 4. When every agent has returned, run the `merge:` line and paste the `## Grade` block it prints, as printed. A suspect listed as left to settle has no line its prover wrote: ask that prover for it, in one message, and merge again. Do the same for a line it says opens with a P1 or P2 and reads as no finding. For a prover that stopped at its turn limit, send: "Stop investigating and write your report now, from what you have. Put every suspect you have not settled under could not verify."
 5. Lower the `Score` to 1/5 when a finding contradicts what the change says it is for. Never raise it.

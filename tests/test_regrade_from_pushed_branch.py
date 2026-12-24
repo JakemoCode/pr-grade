@@ -28,6 +28,7 @@ class RegradeFromPushedBranchTest(base.Repository):
                               cwd=self.root, capture_output=True, text=True, check=True)
         where = Path(re.search(r'(?m)^rank: .* rank (\S+)$', done.stdout)[1])
         self.roots.append(where)
+        self.answer_outside(done.stdout)
         return main, graded, where, done.stderr
 
     def test_the_prover_is_told_where_the_branch_began(self) -> None:

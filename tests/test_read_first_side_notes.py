@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""What the outside-input grader sees outside its lens is ranked and proven with the reader's bugs.
+
+    python3 -m unittest discover -s tests -p test_read_first_side_notes.py
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_read_first as base  # noqa: E402
+from test_read_first import grade_block, read_first  # noqa: E402
+
+LENS = 'Score: 5/5\nVerified and clear:\nL17 (walked the id to 1 sink)\nCould not verify: none\nOutside my lenses:\n'
+NOTES = '- L9, a.py:3: the total is read before it is written\n- L4, b.py:4: the caller still passes three arguments\n'
+SETTLED = ('P3 L11 a.py:2 - a nit\nx\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\nS2 noted: P3 (cleanup), a.py:2\n'
+           'S3 noted: P3 (cleanup), a.py:2\n')
+
+
+class SideNotesTest(base.Repository):
+    def noted(self, bugs: int = 1, notes: str = NOTES) -> Path:
+        """A read whose reader reported `bugs` and whose outside-input grader wrote `notes` outside its lens."""
+        root = self.read(self.items(bugs))
+        (self.outside / 'grade.md').write_text(LENS + notes)
+        return root
+
+    def test_both_agents_are_dispatched_at_once(self) -> None:
+        root = self.read(self.items(1))
+        self.assertIn('pr-grade:scan', self.reader_dispatch)
+        self.assertIn('pr-grade:grade', self.reader_dispatch)
+        self.assertNotIn('pr-grade:grade', self.run_step('rank', str(root)))
+
+    def test_each_note_is_a_suspect_and_the_verdict_on_it_settles_it(self) -> None:
+        root = self.grade_root(self.run_step('rank', str(self.noted())))
+        self.assertEqual(json.loads((root / 'grade.json').read_text())['suspects'], {'prove': 3})
+        prompt = (root / 'prove' / 'prompt.md').read_text()
+        self.assertRegex(prompt, r'S2 [^\n]*outside-input grader[^\n]*\n?[^\n]*the total is read before it is written')
+        self.assertRegex(prompt, r'S3 [^\n]*outside-input grader[^\n]*\n?[^\n]*the caller still passes three arguments')
+        (root / 'prove' / 'grade.md').write_text(SETTLED)
+        out = grade_block.merge(root)
+        self.assertRegex(out, r'(?m)^Score: 5/5$')
+        self.assertRegex(out, r'(?m)^Could not verify: none$')
+        # Left without a verdict, it holds the score as any suspect does.
+        (root / 'prove' / 'grade.md').write_text(SETTLED.replace('S3 noted: P3 (cleanup), a.py:2\n', ''))
+        self.assertNotRegex(grade_block.merge(root), r'(?m)^Score: 5/5$')
+
+    def test_a_note_written_after_the_ranking_still_blocks(self) -> None:
+        root = self.grade_root(self.run_step('rank', str(self.noted())))
+        (root / 'prove' / 'grade.md').write_text(SETTLED)
+        (self.outside / 'grade.md').write_text(LENS + NOTES + '- L9, P1, c.py:5: the row is deleted twice\n')
+        out = grade_block.merge(root)
+        self.assertRegex(out, r'(?m)^Score: 4/5$')
+        self.assertRegex(out, r'(?m)^Could not verify: guess: L9, P1, c\.py:5: the row is deleted twice$')
+
+    def test_the_ranking_waits_for_the_grader(self) -> None:
+        root = self.read(self.items(1))
+        (self.outside / 'grade.md').unlink()
+        self.assertIn('outside-input grader', self.run_step('rank', str(root), ok=False))
+
+    def test_the_split_uses_the_suspects_the_ranker_saw(self) -> None:
+        root = self.noted(bugs=7)
+        self.run_step('rank', str(root))
+        self.assertIn('S9 ', (root / 'prompt.md').read_text())
+        (root / read_first.RANKS).write_text(''.join(f'S{n} P3 L11 a.py:3 - nit\n' for n in range(1, 9))
+                                             + 'S9 P2 L4 b.py:4 - the caller breaks\n')
+        # A grader asked to rewrite its report, or a reader that writes late, must not renumber what was ranked.
+        (self.outside / 'grade.md').write_text(LENS + 'none\n')
+        (root / 'first-read.md').write_text(self.items(2))
+        grade = self.grade_root(self.run_step('split', str(root)))
+        self.assertIn('the caller still passes three arguments', (grade / 'prove-1' / 'prompt.md').read_text())
+
+    def test_a_proof_test_the_grader_kept_is_moved_from_a_real_path_and_holds_its_root(self) -> None:
+        root = self.read(self.items(1))
+        kept = self.outside / 'proofs' / 'forged_header.py'
+        kept.write_text('assert False\n')
+        (self.outside / 'grade.md').write_text(
+            f'Score: 4/5\nBlocking: x\nP2 L17 a.py:3 - a forged header passes\nIt passes.\nProof test: {kept}, ran at '
+            'tests/test_forged_header.py\nVerified and clear:\nCould not verify: none\nOutside my lenses: none\n')
+        out = self.run_step('rank', str(root))
+        grade = self.grade_root(out)
+        (grade / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nx\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
+        merged = grade_block.merge(grade)
+        self.assertRegex(merged, r'(?m)^Score: 4/5$')
+        moved = Path(re.search(r'(?m)^  mv (\S+) \S+/tests/test_forged_header\.py$', merged)[1])
+        self.assertTrue(moved.is_file())
+        remove = re.search(r'(?m)^remove: (.+)$', out)[1]
+        done = subprocess.run(remove, shell=True, capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertTrue(kept.is_file(), 'the remove: line deleted a proof test nothing had moved')
+        moved.unlink()
+        done = subprocess.run(remove, shell=True, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertFalse(any(path.exists() for path in (root, grade, self.outside.parent)))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -21,6 +21,8 @@ import read_first  # noqa: E402
 
 LENSES = grade_block.DEFAULT_LENSES
 OFF = ', '.join(f'{lens} (off)' for lens in LENSES)
+# An outside-input grader's report that found nothing.
+CLEAR = 'Score: 5/5\nVerified and clear:\n{} (no outside value read or forwarded)\nCould not verify: none\n'
 
 
 def git(root: Path, *args: str) -> str:
@@ -50,7 +52,16 @@ class Repository(unittest.TestCase):
         done = subprocess.run([sys.executable, str(SCRIPTS / 'read_first.py'), *args], cwd=self.root,
                               capture_output=True, text=True)
         self.assertEqual(done.returncode == 0, ok, done.stdout + done.stderr)
+        self.answer_outside(done.stdout)
         return done.stdout + done.stderr
+
+    def answer_outside(self, out: str) -> None:
+        """When a `read` dispatched the outside-input grader, write the report of one that found nothing."""
+        if found := re.search(r'(?m)^Read your pr-grade dispatch from (\S+)/outside-input/prompt\.md ', out):
+            self.outside = Path(found[1]) / 'outside-input'
+            self.roots.append(self.outside.parent)
+            lens = re.search(r'Apply pr-grade lenses (L\d+)', (self.outside / 'prompt.md').read_text())[1]
+            (self.outside / 'grade.md').write_text(CLEAR.format(lens))
 
     def read(self, report: str | None) -> Path:
         out = self.run_step('read', '--base', 'main')
@@ -62,12 +73,8 @@ class Repository(unittest.TestCase):
         return root
 
     def grade_root(self, out: str) -> Path:
-        """The root of the grade a step printed, with the outside-input grader's report in place when it has one."""
         root = Path(re.search(r'(?m)^merge: .* merge (\S+)$', out)[1])
         self.roots.append(root)
-        for lens in json.loads((root / 'grade.json').read_text())['groups'].get('outside-input', []):
-            (root / 'outside-input' / 'grade.md').write_text(
-                f'Score: 5/5\nVerified and clear:\n{lens} (no outside value read or forwarded)\nCould not verify: none\n')
         return root
 
     @staticmethod
@@ -267,7 +274,7 @@ class OutsideInputTest(Repository):
         prompt = (root / 'outside-input' / 'prompt.md').read_text()
         self.assertIn('### L17. Outside input', prompt)
         self.assertIn('Apply pr-grade lenses L17', prompt)
-        self.assertIn('Open each item under `Outside my lenses` with its rank', prompt)
+        self.assertIn('Another agent ranks each item under `Outside my lenses`', prompt)
         self.assertNotIn('### L9.', prompt)
 
     def test_the_lens_runs_on_any_code_and_says_it_is_off_without_any(self) -> None:

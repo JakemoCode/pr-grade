@@ -46,7 +46,7 @@ class Repository(unittest.TestCase):
             (self.root / f'{name}.py').write_text('x = 1\n' + 'y = 2\n' * 12)
         git(self.root, 'commit', '-qam', 'change')
         self.roots: list[Path] = []
-        self.addCleanup(lambda: [read_first.proof_dir.remove(root, drop_proofs=True) for root in self.roots])
+        self.addCleanup(lambda: [read_first.proof_dir.remove(root, drop_proofs=True) for root in set(self.roots) if root.exists()])
 
     def run_step(self, *args: str, ok: bool = True) -> str:
         done = subprocess.run([sys.executable, str(SCRIPTS / 'read_first.py'), *args], cwd=self.root,
@@ -126,12 +126,12 @@ class StepsTest(Repository):
         return self.run_step('split', str(root), ok=ok)
 
     def test_a_suspect_with_no_rank_stops_the_split(self) -> None:
-        ranks = ''.join(f'S{n} P2 L9 a.py:3 - bug {n}\n' for n in range(1, 7))
-        self.assertIn('no rank for S7', self.ranked(7, ranks, ok=False))
+        ranks = ''.join(f'S{n} P2 L9 a.py:3 - bug {n}\n' for n in range(1, 8))
+        self.assertIn('no rank for S8', self.ranked(8, ranks, ok=False))
 
     def test_a_line_that_is_no_finding_stops_the_split(self) -> None:
-        ranks = ''.join(f'S{n} P2 L9 a.py:3 - bug {n}\n' for n in range(1, 8)) + 'S3 looks fine to me\n'
-        self.assertIn('not a rank line: S3 looks fine', self.ranked(7, ranks, ok=False))
+        ranks = ''.join(f'S{n} P2 L9 a.py:3 - bug {n}\n' for n in range(1, 9)) + 'S3 looks fine to me\n'
+        self.assertIn('not a rank line: S3 looks fine', self.ranked(8, ranks, ok=False))
 
     def test_provers_get_six_at_most_with_each_files_defects_together(self) -> None:
         ranks = [f'S{n} P2 L9 {"a" if n <= 5 else "b"}.py:3 - bug {n}' for n in range(1, 10)]
@@ -176,8 +176,8 @@ class StepsTest(Repository):
     def test_a_prover_cannot_lower_a_rank_it_was_handed(self) -> None:
         for verdict in ('noted: P3 (a note),', 'proven: P3 (a note),', 'noted:', 'predates:', 'proven: P2 (it breaks),'):
             with self.subTest(verdict=verdict):
-                root = self.grade_root(self.ranked(7, 'S1 P2 L9 a.py:3 - it breaks\n' + ''.join(
-                    f'S{n} P3 L11 a.py:{n} - nit\n' for n in range(2, 8))))
+                root = self.grade_root(self.ranked(8, 'S1 P2 L9 a.py:3 - it breaks\n' + ''.join(
+                    f'S{n} P3 L11 a.py:{n} - nit\n' for n in range(2, 9))))
                 (root / 'prove-1' / 'grade.md').write_text(
                     f'P3 L9 a.py:3 - it breaks\nHarmless.\n\nSuspects:\nS1 {verdict} a.py:3\n')
                 out = grade_block.merge(root)
@@ -185,8 +185,8 @@ class StepsTest(Repository):
                 self.assertIn('S1 was ranked P2 and came back P3', out)
 
     def test_a_bug_the_base_has_too_is_a_note_only_with_the_test_that_shows_it(self) -> None:
-        root = self.grade_root(self.ranked(7, 'S1 P2 L9 a.py:3 - it breaks\n' + ''.join(
-            f'S{n} P3 L11 a.py:{n} - nit\n' for n in range(2, 8))))
+        root = self.grade_root(self.ranked(8, 'S1 P2 L9 a.py:3 - it breaks\n' + ''.join(
+            f'S{n} P3 L11 a.py:{n} - nit\n' for n in range(2, 9))))
         report = ('P3 L9 a.py:3 - it breaks\nThe base breaks the same way.\n\nSuspects:\n'
                   'S1 predates: P3 (the base has it), a.py:3\n  Proof test: proofs/refuted/base_test.py\n')
         (root / 'prove-1' / 'grade.md').write_text(report)
@@ -207,11 +207,11 @@ class StepsTest(Repository):
                 self.assertIsNone(file(line))
 
     def test_all_p3s_need_no_prover_and_score_five(self) -> None:
-        out = self.ranked(7, ''.join(f'S{n} P3 L11 a.py:{n + 1} - nit {n}\n' for n in range(1, 8)))
+        out = self.ranked(8, ''.join(f'S{n} P3 L11 a.py:{n + 1} - nit {n}\n' for n in range(1, 9)))
         self.assertNotIn('pr-grade:prove agent per line', out)
         block = grade_block.merge(self.grade_root(out)).split('## Grade', 1)[1]
         self.assertIn('Score: 5/5\n', block)
-        self.assertEqual(block.count('\nP3 L11 a.py:'), 7)
+        self.assertEqual(block.count('\nP3 L11 a.py:'), 8)
 
 
 class MergeTest(Repository):

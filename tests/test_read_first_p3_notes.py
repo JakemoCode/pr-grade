@@ -50,9 +50,9 @@ class NotesTest(base.Repository):
                          'a lens grade takes a `noted: P2` line as closed; agents/grade.md names three words')
 
     def test_a_missing_prover_report_names_the_blocking_suspects(self) -> None:
-        root = self.read(self.items(7))
+        root = self.read(self.items(8))
         self.run_step('rank', str(root))
-        (root / base.read_first.RANKS).write_text(''.join(f'S{n} P1 L9 a.py:{n} - breaks {n}\n' for n in range(1, 8)))
+        (root / base.read_first.RANKS).write_text(''.join(f'S{n} P1 L9 a.py:{n} - breaks {n}\n' for n in range(1, 9)))
         out = base.grade_block.merge(self.grade_root(self.run_step('split', str(root))))
         self.assertNotIn('Blocking: nothing', out, 'seven P1s with no report read as blocking nothing')
 

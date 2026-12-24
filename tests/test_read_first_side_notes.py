@@ -52,7 +52,7 @@ class SideNotesTest(base.Repository):
     def test_a_note_written_after_the_ranking_still_blocks(self) -> None:
         root = self.grade_root(self.run_step('rank', str(self.noted())))
         (root / 'prove' / 'grade.md').write_text(SETTLED)
-        (self.outside / 'grade.md').write_text(LENS + NOTES + '- L9, P1, c.py:5: the row is deleted twice\n')
+        (root / 'outside-input' / 'grade.md').write_text(LENS + NOTES + '- L9, P1, c.py:5: the row is deleted twice\n')
         out = grade_block.merge(root)
         self.assertRegex(out, r'(?m)^Score: 4/5$')
         self.assertRegex(out, r'(?m)^Could not verify: guess: L9, P1, c\.py:5: the row is deleted twice$')
@@ -61,6 +61,45 @@ class SideNotesTest(base.Repository):
         root = self.read(self.items(1))
         (self.outside / 'grade.md').unlink()
         self.assertIn('outside-input grader', self.run_step('rank', str(root), ok=False))
+
+    def test_a_report_that_would_lose_a_note_or_the_lens_is_asked_for_again(self) -> None:
+        root = self.read(self.items(1))
+        for text, told in ((LENS + 'L9: a.py:3 - the total is stale\n', 'L9: a.py:3'),
+                           ('P2 L17: a.py:3 - a forged id passes\n' + LENS + 'none\n', 'P2 L17: a.py:3'),
+                           ('Score: 5/5\nVerified and clear: none\nCould not verify: none\nOutside my lenses: none\n', 'L17')):
+            with self.subTest(told=told):
+                (self.outside / 'grade.md').write_text(text)
+                self.assertIn(told, self.run_step('rank', str(root), ok=False))
+        for text in ('P2 L17 a.py:3 - a forged id passes\nIt passes.\n' + LENS.replace('L17 (walked the id to 1 sink)', 'none'),
+                     LENS.replace('L17 (walked the id to 1 sink)', 'none').replace(
+                         'verify: none', 'verify:\n- L17, P2, a.py:3: a forged id may pass')):
+            with self.subTest(text=text):
+                (self.outside / 'grade.md').write_text(text + 'none\n')
+                self.assertEqual(read_first.side_notes(read_first.load_state(root)), [])
+
+    def test_a_grade_is_handed_out_once(self) -> None:
+        root = self.noted()
+        grade = self.grade_root(self.run_step('rank', str(root)))
+        self.assertIn(str(grade), self.run_step('rank', str(root), ok=False))
+        self.assertTrue((grade / 'outside-input' / 'grade.md').is_file())
+
+    def test_a_split_prover_is_told_who_reported_what(self) -> None:
+        root = self.noted(bugs=7)
+        self.run_step('rank', str(root))
+        (root / read_first.RANKS).write_text(''.join(f'S{n} P3 L11 a.py:3 - nit\n' for n in range(1, 9))
+                                             + 'S9 P2 L4 b.py:4 - the caller breaks\n')
+        prompt = (self.grade_root(self.run_step('split', str(root))) / 'prove-1' / 'prompt.md').read_text()
+        self.assertNotIn("The reader's words", prompt)
+        self.assertIn('Seen by the outside-input grader', prompt)
+
+    def test_a_root_another_version_made_is_refused_in_words(self) -> None:
+        root = self.read(self.items(1))
+        state = json.loads((root / 'read.json').read_text())
+        del state['outsideRoot']
+        (root / 'read.json').write_text(json.dumps(state))
+        out = self.run_step('rank', str(root), ok=False)
+        self.assertNotIn('Traceback', out)
+        self.assertIn('Run `read` again', out)
 
     def test_the_split_uses_the_suspects_the_ranker_saw(self) -> None:
         root = self.noted(bugs=7)
@@ -91,7 +130,8 @@ class SideNotesTest(base.Repository):
         remove = re.search(r'(?m)^remove: (.+)$', out)[1]
         done = subprocess.run(remove, shell=True, capture_output=True, text=True)
         self.assertNotEqual(done.returncode, 0)
-        self.assertTrue(kept.is_file(), 'the remove: line deleted a proof test nothing had moved')
+        self.assertTrue(moved.is_file(), 'the remove: line deleted a proof test nothing had moved')
+        self.assertIn('Score: 4/5', grade_block.merge(grade))
         moved.unlink()
         done = subprocess.run(remove, shell=True, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)

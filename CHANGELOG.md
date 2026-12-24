@@ -11,11 +11,12 @@ Each entry says what changed, where, and why. Under it, **Before** is the old be
 
 A repository may hold a file that is not UTF-8, and a change may touch one.
 
-- `skills/pr-grade/scripts/grade_prep.py`, `grade_mode.py` and `history_replay.py`: changed the calls that read a file's contents through git, to keep going past a byte that does not decode. A changed file whose name does not decode still stops the run.
+- `skills/pr-grade/scripts/grade_prep.py` and `grade_mode.py`: changed the calls that search or diff the contents of files through git, to keep going past a byte that does not decode. A changed file whose name does not decode still stops the run.
   - **Before:** `grade_prep.py` ended in a `UnicodeDecodeError` when such a file named a function the change modified. When the change touched such a file, so did `check_then_act.py`, `near_miss.py`, `ambient.py`, and `grade_block.py merge`, which lost the block of a finished grade.
   - **Seen on:** the re-grades of 0.22.0 and 0.22.1, whose searches reached a test fixture in this repository.
+- `skills/pr-grade/scripts/grade_prep.py`: changed the callers list to drop a piece of a matched line that names no location.
+  - **Before:** a match in a binary file could list blank callers, ahead of the real ones and counted against the 30 shown.
 - `skills/pr-grade/scripts/grade_mode.py`: changed a `silentCommand` that prints a path that does not decode to stop with a message that names it, in place of a traceback.
-- `skills/pr-grade/scripts/history_replay.py`: changed how it reads what a format's reader prints, to replace a byte that does not decode.
 - `skills/pr-grade/scripts/near_miss.py`: changed the near-miss table to escape a lone surrogate in a pattern, such as half of an emoji's range.
   - **Before:** a Python change that added such a pattern stopped `near_miss.py` and `grade_prep.py` with a `UnicodeEncodeError`.
   - **Seen on:** this release's own re-grade.

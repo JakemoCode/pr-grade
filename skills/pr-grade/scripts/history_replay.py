@@ -71,10 +71,9 @@ VALUES_SHOWN = 15
 PROBLEM_CHARS = 300
 
 
-def git(root: Path, *args: str, check: bool = True, errors: str = 'strict') -> subprocess.CompletedProcess:
-    """`errors` is strict but for a call that prints the contents of files, as grade_mode's is."""
+def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
     return subprocess.run(['git', '-c', 'core.quotePath=false', *args], cwd=root, capture_output=True, text=True,
-                          errors=errors, check=check)
+                          check=check)
 
 
 def malformed(fmt: object) -> str | None:
@@ -160,7 +159,7 @@ def instances(root: Path, fork: str, fmt: dict, before: str | None) -> tuple[lis
         if tracked is None:
             tracked = git(root, 'ls-tree', '-r', '--name-only', fork).stdout.splitlines()
         for path in (p for p in tracked if grade_mode.matches(p, [glob])):
-            text = git(root, 'show', f'{fork}:{path}', errors='replace').stdout
+            text = git(root, 'show', f'{fork}:{path}').stdout
             if 'files' in source:
                 found.append((path, text))
             else:
@@ -191,7 +190,7 @@ def check(root: Path, fmt: dict, tree: Path, texts: list[str], scratch: Path) ->
     path.write_text(json.dumps(texts))
     command = [part.replace('{tree}', str(tree)).replace('{instances}', str(path)) for part in fmt['check']]
     try:
-        run = subprocess.run(command, cwd=root, capture_output=True, text=True, errors='replace')
+        run = subprocess.run(command, cwd=root, capture_output=True, text=True)
     except OSError as failed:
         raise RuntimeError(f'`{" ".join(command)}` did not start: {failed}') from failed
     if run.returncode != 0:
@@ -262,7 +261,7 @@ def _at_base(root: Path, fork: str, record: re.Pattern, kind: tuple[str, str]) -
         return False
     hits = git(root, 'grep', '-l', '-F', '-e', kind[1], fork, '--', check=False).stdout.splitlines()
     for hit in hits:
-        text = git(root, 'show', hit, check=False, errors='replace').stdout
+        text = git(root, 'show', hit, check=False).stdout
         if any((_type(m), m['kind']) == kind for m in _records(record, text)):
             return True
     return False
@@ -277,11 +276,11 @@ def transplant(root: Path, fork: str, head: str, fmt: dict, recorded: list[tuple
         for m in _values(value, text):
             counts.setdefault(shape(m['value']), []).append(m['value'])
 
-    diff = git(root, 'diff', '--unified=0', '--no-ext-diff', fork, head, errors='replace').stdout
+    diff = git(root, 'diff', '--unified=0', '--no-ext-diff', fork, head).stdout
     added = '\n'.join(line[1:] for line in diff.splitlines() if line.startswith('+') and not line.startswith('+++'))
     base_text = ''
     for path in git(root, 'diff', '--name-only', '--no-renames', fork, head).stdout.splitlines():
-        shown = git(root, 'show', f'{fork}:{path}', check=False, errors='replace')
+        shown = git(root, 'show', f'{fork}:{path}', check=False)
         base_text += shown.stdout + '\n' if shown.returncode == 0 else ''
     old_kinds |= {(_type(m), m['kind']) for m in _records(record, base_text)}
     new_kinds = sorted(k for k in {(_type(m), m['kind']) for m in _records(record, added)} - old_kinds

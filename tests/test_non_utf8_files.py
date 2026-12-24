@@ -91,6 +91,14 @@ class NonUtf8Test(unittest.TestCase):
         self.assertIn('adds no kind of record', history_replay.transplant(
             self.root, git(self.root, 'rev-parse', 'main'), 'HEAD', fmt, [], [], self.temp)[0])
 
+    def test_a_pattern_holding_a_surrogate_reaches_the_graders_prompt_escaped(self) -> None:
+        (self.root / 'a.py').write_text("import re\n\n\ndef total(x):\n    return re.search('[\\ud83d]z', x)\n")
+        self.finish(latin=False)
+        self.assertIn('regex `[\\ud83d]z`', self.run_script('near_miss.py', '--base', 'main'))
+        out = self.run_script('grade_prep.py', '--base', 'main')
+        prompt = Path(re.search(r'dispatch from (\S+/prompt\.md)', out)[1]).read_text(encoding='utf-8')
+        self.assertIn('regex `[\\ud83d]z`', prompt)
+
     def test_what_a_repositorys_own_commands_print_need_not_be_utf_8(self) -> None:
         self.finish(latin=False)
         for command, told in (("printf 'caf\\351.py\\n'", r"caf\\xe9\.py"),

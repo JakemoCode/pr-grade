@@ -44,8 +44,8 @@ without `pinnedBy` is always linked:
 
 A linked directory is still the author's: installing into it from a copy changes the author's
 checkout. `remove` deletes the link, never what it points to, and refuses a directory `make` did not
-make. `make` first removes this repository's roots that saw no activity for a week, no copy made and
-no grader's report written, so a grade that died before `remove` leaves nothing behind for long.
+make. `make` first removes this repository's roots that saw no activity for a week, no copy made,
+no grader's report written, and no read-first step run, so a grade that died before `remove` leaves nothing behind for long.
 """
 from __future__ import annotations
 
@@ -178,8 +178,8 @@ def link(repo: Path, sha: str, wanted: list[dict], configured: bool, copies: lis
 
 
 def sweep(parent: Path, repo: Path, now: float) -> None:
-    """Removes this repository's roots that saw no activity for STALE_AFTER: nothing made, and no report
-    written. Age from the root's creation alone deleted a round whose graders had reported but whose
+    """Removes this repository's roots that saw no activity for STALE_AFTER: nothing made, no report
+    written, and no read-first step run on it. Age from the root's creation alone deleted a round whose graders had reported but whose
     coordinator had not merged yet. A root another repository made is that repository's to sweep while
     it exists. One whose repository is gone, such as a removed worktree, or one with no marker, which a
     grader's late report makes after the root was removed, no other make would ever reach, so it is

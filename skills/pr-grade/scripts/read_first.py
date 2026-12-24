@@ -84,6 +84,13 @@ def lens_tags(skill: Path, lens_text: str | None) -> list[tuple[str, str]]:
     return own or LENS_TITLE.findall((skill / 'lenses.md').read_text(encoding='utf-8'))
 
 
+def write_json(path: Path, data: dict) -> None:
+    """Written beside `path` and renamed into place, so a kill leaves the old file or the new one, never half of it."""
+    part = path.with_name(f'{path.name}.part')
+    part.write_text(json.dumps(data, indent=1) + '\n')
+    os.replace(part, path)
+
+
 def fields_of(made: list[str]) -> dict[str, str]:
     return dict(line.split(': ', 1) for line in made if ': ' in line)
 
@@ -140,7 +147,7 @@ def read(args: argparse.Namespace) -> None:
         made = make_copies(state, [OUTSIDE_GROUP] if state['outside'] else [])
         roots.append(made[0])
         state['gradeRoot'] = str(made[0])
-        (where / STATE).write_text(json.dumps(state, indent=1) + '\n')
+        write_json(where / STATE, state)
         if refusable:
             # `check` reads the base branch's config, so the branch that turns the setting on cannot use it.
             print(f'warning: the base branch, {branch_base}, does not set `readFirst` to true in {grade_mode.CONFIG}, so '
@@ -322,9 +329,7 @@ def hand_out(read_root: Path, state: dict, jobs: dict[str, tuple[str, list[str]]
             dispatch(where / name / 'prompt.md',
                      [f'Task: {task}', '', *prover_block(name, where, fields), *shared(state, notes), '',
                       '===== suspects =====', '', numbered(items)], state['change'])
-        # Renamed into place, so a kill never leaves half of it: the file says the hand-out finished.
-        (where / 'grade.json.part').write_text(json.dumps(meta, indent=1) + '\n')
-        os.replace(where / 'grade.json.part', where / 'grade.json')
+        write_json(where / 'grade.json', meta)
         print(('\nWhen every one has returned, run' if jobs else 'Nothing ranks P1 or P2, so nothing needs a proof. Run')
               + ' this and paste the block it prints:')
         print(f"merge: python3 {shlex.quote(str(HERE / 'grade_block.py'))} merge {shlex.quote(str(where))}")
@@ -342,7 +347,7 @@ def rank(where: Path) -> None:
     state['outsideReport'], seen = side_notes(state)
     items = state['suspects'] = suspects(where) + [f'{SIDE_NOTE}\n{note}' for note in seen]
     # What was ranked is what `split` hands on, whatever becomes of the reports.
-    (where / STATE).write_text(json.dumps(state, indent=1) + '\n')
+    write_json(where / STATE, state)
     if len(items) <= SPLIT_ABOVE:
         hand_out(where, state, {'prove': ('rank every suspect, then prove each one you rank P1 or P2.', items)})
         return

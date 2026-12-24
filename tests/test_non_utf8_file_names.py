@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A changed file whose name is not UTF-8 stops the run, in words, and is never read as another.
+"""A changed file whose name is not UTF-8 stops the diff reader in words, and is never read as another.
 
     python3 -m unittest discover -s tests -p test_non_utf8_file_names.py
 """
@@ -17,7 +17,7 @@ import grade_mode  # noqa: E402
 
 
 class NonUtf8NameTest(unittest.TestCase):
-    def test_a_name_that_is_not_utf_8_stops_the_run_in_words(self) -> None:
+    def test_a_name_that_is_not_utf_8_stops_the_diff_reader_in_words(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
 

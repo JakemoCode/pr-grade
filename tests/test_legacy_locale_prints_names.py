@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import locale
 import os
 import subprocess
 import sys
@@ -12,9 +13,24 @@ import tempfile
 import unittest
 from pathlib import Path
 
+LATIN_1 = 'en_US.ISO8859-1'
+
+
+def installed(name: str) -> bool:
+    """Whether this machine has the locale. Without it a child falls back to C, which is another case."""
+    now = locale.setlocale(locale.LC_CTYPE)
+    try:
+        locale.setlocale(locale.LC_CTYPE, name)
+    except locale.Error:
+        return False
+    locale.setlocale(locale.LC_CTYPE, now)
+    return True
+
+
 SCRIPTS = Path(__file__).resolve().parent.parent / 'skills/pr-grade/scripts'
 
 
+@unittest.skipUnless(installed(LATIN_1), f'needs the {LATIN_1} locale')
 class LegacyLocaleNamesTest(unittest.TestCase):
     def test_the_mode_selector_and_prep_print_a_name_outside_latin_1(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -37,7 +53,7 @@ class LegacyLocaleNamesTest(unittest.TestCase):
         commit('\u0444.py', 'from a import total\n\n\ndef show():\n    return total(1)\n')
         git('checkout', '-qb', 'change')
         commit('a.py', 'def total(x):\n    return x + 1\n')
-        env = {**os.environ, 'LC_ALL': 'en_US.ISO8859-1', 'PYTHONUTF8': '0', 'TMPDIR': str(temp)}
+        env = {**os.environ, 'LC_ALL': LATIN_1, 'PYTHONUTF8': '0', 'TMPDIR': str(temp)}
         env.pop('PYTHONIOENCODING', None)
         for script, base in (('grade_prep.py', 'main'), ('grade_mode.py', 'HEAD~2')):
             with self.subTest(script=script):

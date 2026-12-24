@@ -18,7 +18,6 @@ SCRIPTS = Path(__file__).resolve().parent.parent / 'skills/pr-grade/scripts'
 sys.path.insert(0, str(SCRIPTS))
 import grade_block  # noqa: E402
 import grade_mode  # noqa: E402
-import history_replay  # noqa: E402
 
 LATIN = '# -*- coding: latin-1 -*-\nfrom a import total\n\n\ndef show():\n    return total({})  # caf\xe9\n'
 
@@ -60,6 +59,15 @@ class NonUtf8Test(unittest.TestCase):
         prompt = Path(re.search(r'dispatch from (\S+/prompt\.md)', out)[1]).read_text(encoding='utf-8')
         self.assertRegex(prompt, r'`total`, defined a\.py:1: .*old\.py:6')
 
+    def test_a_match_in_a_binary_file_is_no_blank_caller(self) -> None:
+        # One line to git, which `str.splitlines` would cut at each of these bytes.
+        (self.root / 'img.png').write_bytes(b'\x89PNG total ' + b'\x0b\x0c\x1c\xc2\x85x' * 12 + b'\n')
+        git(self.root, 'add', '.')
+        self.finish(latin=False)
+        out = self.run_script('grade_prep.py', '--base', 'main')
+        prompt = Path(re.search(r'dispatch from (\S+/prompt\.md)', out)[1]).read_text(encoding='utf-8')
+        self.assertRegex(prompt, r'(?m)^- `total`, defined a\.py:1: img\.png:1, old\.py:2, old\.py:6$')
+
     def test_a_change_to_such_a_file_runs_through_every_script(self) -> None:
         self.finish(latin=True)
         for name in ('grade_mode.py', 'grade_prep.py', 'check_then_act.py', 'near_miss.py', 'ambient.py'):
@@ -80,16 +88,16 @@ class NonUtf8Test(unittest.TestCase):
                     f'Score: 4/5\nP2 L9 old.py:{line} in show - wrong total\nIt is wrong.\nVerified and clear: none\nCould not verify: none\n')
                 self.assertEqual('(anchor: ' in grade_block.merge(grade), flagged)
 
-    def test_the_replay_reads_such_a_file_at_a_commit(self) -> None:
+    def test_a_replay_such_a_change_stops_is_said_and_the_prep_goes_on(self) -> None:
+        (self.root / '.claude').mkdir()
+        (self.root / '.claude/pr-grade.json').write_text(json.dumps({'formats': [{
+            'readers': ['a.py'], 'check': [sys.executable, '-c', 'print([[]])'], 'instances': [{'files': 'old.py'}],
+            'records': '(?P<kind>return) total', 'values': r'total\((?P<value>\d)\)'}]}))
+        git(self.root, 'add', '.')
         self.finish(latin=True)
-        self.assertIn('return total(2)  # caf', history_replay.git(self.root, 'show', 'HEAD:old.py', errors='replace').stdout)
-        fmt = {'records': r'(?P<kind>return) total', 'values': r'total\((?P<value>\d)\)', 'check': [sys.executable, '-c', 'print([[]])']}
-        found, _ = history_replay.instances(self.root, 'main', {**fmt, 'instances': [{'files': 'old.py'}]}, None)
-        self.assertEqual([path for path, _ in found], ['old.py'])
-        self.assertIn('return total(1)  # caf', found[0][1])
-        # The base file already writes this kind of record, which only reading it can show.
-        self.assertIn('adds no kind of record', history_replay.transplant(
-            self.root, git(self.root, 'rev-parse', 'main'), 'HEAD', fmt, [], [], self.temp)[0])
+        out = self.run_script('grade_prep.py', '--base', 'main')
+        prompt = Path(re.search(r'dispatch from (\S+/prompt\.md)', out)[1]).read_text(encoding='utf-8')
+        self.assertIn('The replay stopped, so this format is not replayed: UnicodeDecodeError', prompt)
 
     def test_a_pattern_holding_a_surrogate_reaches_the_graders_prompt_escaped(self) -> None:
         (self.root / 'a.py').write_text("import re\n\n\ndef total(x):\n    return re.search('[\\ud83d]z', x)\n")
@@ -99,17 +107,15 @@ class NonUtf8Test(unittest.TestCase):
         prompt = Path(re.search(r'dispatch from (\S+/prompt\.md)', out)[1]).read_text(encoding='utf-8')
         self.assertIn('regex `[\\ud83d]z`', prompt)
 
-    def test_what_a_repositorys_own_commands_print_need_not_be_utf_8(self) -> None:
+    def test_a_silent_command_that_prints_other_bytes_stops_the_run_in_words(self) -> None:
         self.finish(latin=False)
         for command, told in (("printf 'caf\\351.py\\n'", r"caf\\xe9\.py"),
                               # The first line decodes, and holds the byte the second fails on.
-                              ("printf '\\303\\251.py\\nx\\251.py\\n'", r": x\\xa9\.py\. No changed"), ("printf 'no list caf\\351' >&2; exit 3", r'exit 3\): no list caf')):
+                              ("printf '\\303\\251.py\\nx\\251.py\\n'", r": x\\xa9\.py\. No changed"),
+                              ("printf 'no list caf\\351' >&2; exit 3", r'exit 3\): no list caf')):
             config = {**grade_mode.DEFAULTS, 'ordinary': ['*.py'], 'silentCommand': command}
             with self.subTest(command=command), self.assertRaisesRegex(SystemExit, told):
                 grade_mode.silent_reasons(['a.py'], self.root, config)
-        reader = {'check': [sys.executable, '-c', "import sys; sys.stderr.buffer.write(b'caf\\xe9 is no record'); sys.exit(1)"]}
-        with self.assertRaisesRegex(RuntimeError, 'is no record'):
-            history_replay.check(self.root, reader, self.root, ['x'], self.temp)
 
 
 if __name__ == '__main__':

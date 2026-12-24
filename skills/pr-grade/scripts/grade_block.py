@@ -370,6 +370,12 @@ def blocks(claim: str) -> bool:
     return bool(BLOCKING.search(claim)) or not re.search(r'\bP3\b', claim)
 
 
+def outside_items(fields: dict[str, list[str]]) -> list[str]:
+    """Each defect a report lists under `Outside my lenses`, without its bullet."""
+    items = [BULLET.sub('', item) for item in fields.get('Outside my lenses', [])]
+    return [item for item in items if item.lower().rstrip('.') != 'none']
+
+
 def _opens_item(line: str, field: str, above: str) -> bool:
     """Whether an indented line starts an item of `field` rather than continuing `above`. Only under
     `Could not verify` does a split count against the score, so only there is a possessive lens id prose,
@@ -675,10 +681,10 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                 # An open claim outranks a clearance, even another grader's; only a proof outranks it.
                 if not status.get(lens, '').startswith('P'):
                     status[lens] = f'open claim from {group}'
-        raised = [item for item in fields.get('Outside my lenses', []) if item.lower().rstrip('.') != 'none']
+        raised = outside_items(fields)
         if read_first:
-            # No grader holds the other lenses, so nobody is left to prove it: it stands as an open claim, at its rank.
-            open_claims += [(group, BULLET.sub('', item), blocks(item)) for item in raised]
+            # `rank` hands these on as suspects, which their provers settle. One it never saw stands as an open claim.
+            open_claims += [(group, item, blocks(item)) for item in raised if item not in meta.get('sideNotes', [])]
         else:
             outside += [f'{group}: {item}' for item in raised]
         # A field `cleared_field` refuses clears nothing, so each lens its grader holds reads unaccounted.

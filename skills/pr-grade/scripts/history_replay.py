@@ -72,8 +72,9 @@ PROBLEM_CHARS = 300
 
 
 def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(['git', '-c', 'core.quotePath=false', *args], cwd=root, capture_output=True, text=True,
-                          check=check)
+    # `git show` and a diff hold a file's own bytes, and a file need not be UTF-8.
+    return subprocess.run(['git', '-c', 'core.quotePath=false', *args], cwd=root, capture_output=True, encoding='utf-8',
+                          errors='replace', check=check)
 
 
 def malformed(fmt: object) -> str | None:
@@ -190,7 +191,7 @@ def check(root: Path, fmt: dict, tree: Path, texts: list[str], scratch: Path) ->
     path.write_text(json.dumps(texts))
     command = [part.replace('{tree}', str(tree)).replace('{instances}', str(path)) for part in fmt['check']]
     try:
-        run = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        run = subprocess.run(command, cwd=root, capture_output=True, encoding='utf-8', errors='replace')
     except OSError as failed:
         raise RuntimeError(f'`{" ".join(command)}` did not start: {failed}') from failed
     if run.returncode != 0:

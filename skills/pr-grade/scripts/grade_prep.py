@@ -294,7 +294,8 @@ def prompt_lens_text(held: list[str], skill: tuple[str, str] | None, skill_path:
 
 
 def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, check=check)
+    # `git grep` prints the lines of every file it searches, and a file need not be UTF-8.
+    return subprocess.run(['git', *args], cwd=root, capture_output=True, encoding='utf-8', errors='replace', check=check)
 
 
 def slug(name: str) -> str:

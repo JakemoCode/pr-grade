@@ -7,6 +7,15 @@
 
 Each entry says what changed, where, and why. Under it, **Before** is the old behavior and **Seen on** is the grade that exposed it.
 
+## 0.22.2
+
+A repository may hold a file that is not UTF-8, and a change may touch one.
+
+- `skills/pr-grade/scripts/grade_prep.py`, `grade_mode.py` and `history_replay.py`: changed how they read git's output, to replace a byte that is not UTF-8 instead of stopping on it.
+  - **Before:** `grade_prep.py` ended in a `UnicodeDecodeError` when such a file named a function the change modified. When the change touched such a file, so did `check_then_act.py`, `near_miss.py`, `ambient.py`, and `grade_block.py merge`, which lost the block of a finished grade.
+  - **Seen on:** the re-grades of 0.22.0 and 0.22.1, whose searches reached a test fixture in this repository.
+- `skills/pr-grade/scripts/grade_mode.py` and `history_replay.py`: changed the same way how they read what a `silentCommand` and a format's reader print.
+
 ## 0.22.1
 
 A read-first grade ranks and proves what its outside-input grader sees outside its lens, instead of blocking on it unproven.

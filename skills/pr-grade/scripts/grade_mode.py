@@ -99,7 +99,8 @@ NO_ORDINARY = (f'notice: no `ordinary` key in {CONFIG}, so unclassified code rai
 
 
 def _git(root: Path, *args: str) -> str:
-    return subprocess.run(['git', *args], cwd=root, capture_output=True, text=True, check=True).stdout
+    # A diff holds the changed files' own bytes, and a file need not be UTF-8.
+    return subprocess.run(['git', *args], cwd=root, capture_output=True, encoding='utf-8', errors='replace', check=True).stdout
 
 
 def stat_or_none(path: Path, follow: bool = True) -> os.stat_result | None:
@@ -168,7 +169,8 @@ def silent_reasons(changed: list[str], root: Path, config: dict, named: dict[str
     cheap."""
     listed: set[str] = set()
     if config['silentCommand']:
-        run = subprocess.run(config['silentCommand'], shell=True, cwd=root, capture_output=True, text=True)
+        run = subprocess.run(config['silentCommand'], shell=True, cwd=root, capture_output=True, encoding='utf-8',
+                             errors='replace')
         if run.returncode != 0:
             sys.exit(f"silentCommand failed (exit {run.returncode}): {run.stderr.strip() or run.stdout.strip()}")
         listed = set(run.stdout.split())

@@ -370,6 +370,28 @@ def blocks(claim: str) -> bool:
     return bool(BLOCKING.search(claim)) or not re.search(r'\bP3\b', claim)
 
 
+def outside_items(fields: dict[str, list[str]]) -> list[str]:
+    """Each defect a report lists under `Outside my lenses`, without its bullet."""
+    items = [BULLET.sub('', item) for item in fields.get('Outside my lenses', [])]
+    return [item for item in items if item.lower().rstrip('.') != 'none']
+
+
+def to_rewrite(report: dict, lens: str) -> list[str]:
+    """What a report from the grader of `lens` alone holds that its reader would lose, one line each: a P1 or P2 that reads as
+    no finding, a line under a lens it does not hold, and `lens` itself neither cleared, found against, nor left open."""
+    fields = report['fields']
+    wrong = [f'write this as a finding, `P<n> L<k> <file>:<line> in <symbol> - <title>`, or open it with another word: {line}'
+             for line in report['unread']]
+    wrong += [f'write this as an item under `Outside my lenses`, with a bullet: {name}: {" ".join(lines)}'
+              for name, lines in fields.items() if LENS_ID.fullmatch(name) and name != lens]
+    if not (lens in (cleared_field(fields.get('Verified and clear', [])) or {})
+            or any(found['rank'] != 'P3' and lens in (found['lenses'] or [lens]) for found in report['findings'])
+            or any(blocks(claim) and lens in LENS_ID.findall(claim) for claim in fields.get('Could not verify', []))):
+        wrong.append(f'account for {lens}: clear it under `Verified and clear` as `{lens} (<what you walked>)`, or give its finding '
+                     'or its open claim')
+    return wrong
+
+
 def _opens_item(line: str, field: str, above: str) -> bool:
     """Whether an indented line starts an item of `field` rather than continuing `above`. Only under
     `Could not verify` does a split count against the score, so only there is a possessive lens id prose,
@@ -629,10 +651,17 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
     read_first = meta['mode'] == grade_mode.READ_FIRST
     findings: list[dict] = []
     open_claims, outside, scores, out = [], [], [], []
-    suspect_lines, unread_suspects, no_finding, unread_lines = [], [], [], []
+    suspect_lines, unread_suspects, no_finding, unread_lines, changed = [], [], [], [], []
+    # A report whose notes `rank` handed on is read as `rank` read it, so what was ranked is what counts.
+    ranked = meta.get('reports') or {}
     for group, held in meta['groups'].items():
         path = proof_root / group / 'grade.md'
-        if group in given:
+        if group in ranked:
+            report = read_report(ranked[group], roots)
+            now = given.get(group) or (path.read_text(encoding='utf-8', errors='replace') if path.is_file() else None)
+            if now != ranked[group]:
+                changed.append(group)
+        elif group in given:
             report = read_report(given[group], roots)
         elif path.is_file():
             report = read_report(path.read_text(), roots)
@@ -675,10 +704,10 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                 # An open claim outranks a clearance, even another grader's; only a proof outranks it.
                 if not status.get(lens, '').startswith('P'):
                     status[lens] = f'open claim from {group}'
-        raised = [item for item in fields.get('Outside my lenses', []) if item.lower().rstrip('.') != 'none']
+        raised = outside_items(fields)
         if read_first:
-            # No grader holds the other lenses, so nobody is left to prove it: it stands as an open claim, at its rank.
-            open_claims += [(group, BULLET.sub('', item), blocks(item)) for item in raised]
+            # `rank` handed a ranked report's on as suspects, which their provers settle. Any other's stands as an open claim.
+            open_claims += [(group, item, blocks(item)) for item in raised if group not in ranked]
         else:
             outside += [f'{group}: {item}' for item in raised]
         # A field `cleared_field` refuses clears nothing, so each lens its grader holds reads unaccounted.
@@ -701,7 +730,8 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
              if unapplied else blocking_findings[0]['title'] if blocking_findings
              else next((claim for _, claim, blocking in open_claims if blocking), None)
              or (f"no verdict on {'; '.join(unread_suspects)}" if read_first and unread_suspects else None)
-             or (f'a line opens with a P1 or P2 and reads as no finding: {unread_lines[0]}' if unread_lines else None))
+             or (f'a line opens with a P1 or P2 and reads as no finding: {unread_lines[0]}' if unread_lines else None)
+             or (f"{', '.join(changed)} changed its report after it was ranked" if changed else None))
     if not read_first:
         out += ['reports: ' + (', '.join(scores) or 'none'), '', 'lenses:']
         out += [f'  {lens}  {status.get(lens, "not held by any grader")}' for lens in lenses]
@@ -761,6 +791,8 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
         # lens, when it ran, still has to account for itself.
         settle = to_settle(meta, status, unapplied, [], 0, 0, 0, None, 0, unread_suspects=unread_suspects, no_finding=no_finding,
                            unread_lines=unread_lines)
+        settle += [f'{group} changed its report after `rank` read it, so what was ranked is not what it says now. The ranked text is '
+                   'under `reports` in grade.json: run `read` again, unless the change was a slip you can put back' for group in changed]
     if settle:
         out += ['left to your judgment; settle each, then edit only the lines it touches in the block below:']
         out += [f'  {item}' for item in settle]

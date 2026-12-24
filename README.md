@@ -224,7 +224,7 @@ All live in `skills/pr-grade/scripts/`. The skill calls them; you rarely run one
 | `near_miss.py` | Runs every predicate a change adds or modifies, in Python, JavaScript, or TypeScript, against near misses of a string it accepts, and lists every other file that holds a parse anchor the change touches (L9). `near_misses()` is the generator, importable alone. |
 | `history_replay.py` | Runs the replay and transplant for each declared format whose reader changed (L14). |
 | `ambient.py` | Lists every process call a change adds or modifies with how its exit code is handled and the registry's note on the command, and runs the changed tests under each perturbation of a declared `envSweep` (L16). |
-| `read_first.py read`, `rank`, `split` | The steps of a read-first grade: prints the reader's dispatch, hands its report to a ranker, and hands the P1s and P2s to provers, six at most to each. |
+| `read_first.py read`, `rank`, `split` | The steps of a read-first grade: prints the dispatches of the reader and the outside-input grader, hands what they report to a ranker, and hands the P1s and P2s to provers, six at most to each. |
 | `grade_block.py merge <root>` | Merges the graders' reports, flags two findings at one line and any finding on a line the diff did not change, prints the move command for each proof test a grader kept, lists what it leaves to the coordinator's judgment, and prints the whole block with every finding, its `Score` marked a floor while anything on that list is open. |
 | `grade_block.py check <pr>` | The enforcement check. |
 

@@ -30,6 +30,11 @@ class SplitPromptAndWarnedReadTest(base.Repository):
         where = Path(re.search(r'(?m)^rank: .* rank (\S+)$', done.stdout)[1])
         self.roots.append(where)
         self.assertIn('warning', done.stderr)
+        joined = subprocess.run([sys.executable, '-u', str(base.SCRIPTS / 'read_first.py'), 'read', '--base', 'main'],
+                                cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True).stdout
+        self.roots.append(Path(re.search(r'(?m)^rank: .* rank (\S+)$', joined)[1]))
+        self.answer_outside(joined)
+        self.assertLess(joined.index('Dispatch nothing below'), joined.index('Dispatch one pr-grade:scan'))
         self.assertIn('remove:', done.stdout + done.stderr,
                       f'told to dispatch nothing, with a clone left at {where / "read" / "repo"} and no remove line')
 

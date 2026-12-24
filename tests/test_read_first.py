@@ -21,6 +21,8 @@ import read_first  # noqa: E402
 
 LENSES = grade_block.DEFAULT_LENSES
 OFF = ', '.join(f'{lens} (off)' for lens in LENSES)
+# An outside-input grader's report that found nothing.
+CLEAR = 'Score: 5/5\nVerified and clear:\n{} (no outside value read or forwarded)\nCould not verify: none\n'
 
 
 def git(root: Path, *args: str) -> str:
@@ -44,13 +46,22 @@ class Repository(unittest.TestCase):
             (self.root / f'{name}.py').write_text('x = 1\n' + 'y = 2\n' * 12)
         git(self.root, 'commit', '-qam', 'change')
         self.roots: list[Path] = []
-        self.addCleanup(lambda: [read_first.proof_dir.remove(root, drop_proofs=True) for root in self.roots])
+        self.addCleanup(lambda: [read_first.proof_dir.remove(root, drop_proofs=True) for root in set(self.roots) if root.exists()])
 
     def run_step(self, *args: str, ok: bool = True) -> str:
         done = subprocess.run([sys.executable, str(SCRIPTS / 'read_first.py'), *args], cwd=self.root,
                               capture_output=True, text=True)
         self.assertEqual(done.returncode == 0, ok, done.stdout + done.stderr)
+        self.answer_outside(done.stdout)
         return done.stdout + done.stderr
+
+    def answer_outside(self, out: str) -> None:
+        """When a `read` dispatched the outside-input grader, write the report of one that found nothing."""
+        if found := re.search(r'(?m)^Read your pr-grade dispatch from (\S+)/outside-input/prompt\.md ', out):
+            self.outside = Path(found[1]) / 'outside-input'
+            self.roots.append(self.outside.parent)
+            lens = re.search(r'Apply pr-grade lenses (L\d+)', (self.outside / 'prompt.md').read_text())[1]
+            (self.outside / 'grade.md').write_text(CLEAR.format(lens))
 
     def read(self, report: str | None) -> Path:
         out = self.run_step('read', '--base', 'main')
@@ -62,12 +73,8 @@ class Repository(unittest.TestCase):
         return root
 
     def grade_root(self, out: str) -> Path:
-        """The root of the grade a step printed, with the outside-input grader's report in place when it has one."""
         root = Path(re.search(r'(?m)^merge: .* merge (\S+)$', out)[1])
         self.roots.append(root)
-        for lens in json.loads((root / 'grade.json').read_text())['groups'].get('outside-input', []):
-            (root / 'outside-input' / 'grade.md').write_text(
-                f'Score: 5/5\nVerified and clear:\n{lens} (no outside value read or forwarded)\nCould not verify: none\n')
         return root
 
     @staticmethod
@@ -119,12 +126,12 @@ class StepsTest(Repository):
         return self.run_step('split', str(root), ok=ok)
 
     def test_a_suspect_with_no_rank_stops_the_split(self) -> None:
-        ranks = ''.join(f'S{n} P2 L9 a.py:3 - bug {n}\n' for n in range(1, 7))
-        self.assertIn('no rank for S7', self.ranked(7, ranks, ok=False))
+        ranks = ''.join(f'S{n} P2 L9 a.py:3 - bug {n}\n' for n in range(1, 8))
+        self.assertIn('no rank for S8', self.ranked(8, ranks, ok=False))
 
     def test_a_line_that_is_no_finding_stops_the_split(self) -> None:
-        ranks = ''.join(f'S{n} P2 L9 a.py:3 - bug {n}\n' for n in range(1, 8)) + 'S3 looks fine to me\n'
-        self.assertIn('not a rank line: S3 looks fine', self.ranked(7, ranks, ok=False))
+        ranks = ''.join(f'S{n} P2 L9 a.py:3 - bug {n}\n' for n in range(1, 9)) + 'S3 looks fine to me\n'
+        self.assertIn('not a rank line: S3 looks fine', self.ranked(8, ranks, ok=False))
 
     def test_provers_get_six_at_most_with_each_files_defects_together(self) -> None:
         ranks = [f'S{n} P2 L9 {"a" if n <= 5 else "b"}.py:3 - bug {n}' for n in range(1, 10)]
@@ -169,8 +176,8 @@ class StepsTest(Repository):
     def test_a_prover_cannot_lower_a_rank_it_was_handed(self) -> None:
         for verdict in ('noted: P3 (a note),', 'proven: P3 (a note),', 'noted:', 'predates:', 'proven: P2 (it breaks),'):
             with self.subTest(verdict=verdict):
-                root = self.grade_root(self.ranked(7, 'S1 P2 L9 a.py:3 - it breaks\n' + ''.join(
-                    f'S{n} P3 L11 a.py:{n} - nit\n' for n in range(2, 8))))
+                root = self.grade_root(self.ranked(8, 'S1 P2 L9 a.py:3 - it breaks\n' + ''.join(
+                    f'S{n} P3 L11 a.py:{n} - nit\n' for n in range(2, 9))))
                 (root / 'prove-1' / 'grade.md').write_text(
                     f'P3 L9 a.py:3 - it breaks\nHarmless.\n\nSuspects:\nS1 {verdict} a.py:3\n')
                 out = grade_block.merge(root)
@@ -178,8 +185,8 @@ class StepsTest(Repository):
                 self.assertIn('S1 was ranked P2 and came back P3', out)
 
     def test_a_bug_the_base_has_too_is_a_note_only_with_the_test_that_shows_it(self) -> None:
-        root = self.grade_root(self.ranked(7, 'S1 P2 L9 a.py:3 - it breaks\n' + ''.join(
-            f'S{n} P3 L11 a.py:{n} - nit\n' for n in range(2, 8))))
+        root = self.grade_root(self.ranked(8, 'S1 P2 L9 a.py:3 - it breaks\n' + ''.join(
+            f'S{n} P3 L11 a.py:{n} - nit\n' for n in range(2, 9))))
         report = ('P3 L9 a.py:3 - it breaks\nThe base breaks the same way.\n\nSuspects:\n'
                   'S1 predates: P3 (the base has it), a.py:3\n  Proof test: proofs/refuted/base_test.py\n')
         (root / 'prove-1' / 'grade.md').write_text(report)
@@ -200,11 +207,11 @@ class StepsTest(Repository):
                 self.assertIsNone(file(line))
 
     def test_all_p3s_need_no_prover_and_score_five(self) -> None:
-        out = self.ranked(7, ''.join(f'S{n} P3 L11 a.py:{n + 1} - nit {n}\n' for n in range(1, 8)))
+        out = self.ranked(8, ''.join(f'S{n} P3 L11 a.py:{n + 1} - nit {n}\n' for n in range(1, 9)))
         self.assertNotIn('pr-grade:prove agent per line', out)
         block = grade_block.merge(self.grade_root(out)).split('## Grade', 1)[1]
         self.assertIn('Score: 5/5\n', block)
-        self.assertEqual(block.count('\nP3 L11 a.py:'), 7)
+        self.assertEqual(block.count('\nP3 L11 a.py:'), 8)
 
 
 class MergeTest(Repository):
@@ -251,13 +258,32 @@ class MergeTest(Repository):
 
 
 class OutsideInputTest(Repository):
-    def change(self, line: str, name: str = 'web.py') -> Path:
+    def change(self, line: str, name: str = 'web.py', report: str = '') -> Path:
         path = self.root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(line + '\n')
         git(self.root, 'add', '.')
         git(self.root, 'commit', '-qm', 'more')
-        return self.grade_root(self.run_step('rank', str(self.read(self.items(1)))))
+        root = self.read(self.items(1))
+        if report:
+            (self.outside / 'grade.md').write_text(report)
+        return self.grade_root(self.run_step('rank', str(root)))
+
+    def test_the_lens_must_report_and_its_finding_blocks(self) -> None:
+        line, settled = "host = request.headers['Referer']", (
+            'P3 L11 a.py:2 - a nit\nIt repeats.\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
+        clear = ('Score: 5/5\nBlocking: nothing\nVerified and clear:\nL17 (walked Referer to 1 sink)\nCould not verify: none\n')
+        root = self.change(line, report=clear)
+        (root / 'prove' / 'grade.md').write_text(settled)
+        out = grade_block.merge(root)
+        self.assertRegex(out, r'(?m)^Score: 5/5$')
+        self.assertIn('L17 (walked Referer to 1 sink)', out)
+        (root / 'outside-input' / 'grade.md').unlink()
+        self.assertNotRegex(grade_block.merge(root), r'(?m)^Score: 5/5$')
+        root = self.change(line, 'b2.py', 'Score: 4/5\nBlocking: x\nP2 L17 web.py:1 - a forged Referer passes\nIt passes.\n'
+                                          'Verified and clear:\nCould not verify: none\n')
+        (root / 'prove' / 'grade.md').write_text(settled)
+        self.assertRegex(grade_block.merge(root), r'(?m)^Score: 4/5$')
 
     def test_a_change_that_reads_outside_input_gets_the_lens(self) -> None:
         root = self.change("host = request.headers['Referer']")
@@ -267,7 +293,7 @@ class OutsideInputTest(Repository):
         prompt = (root / 'outside-input' / 'prompt.md').read_text()
         self.assertIn('### L17. Outside input', prompt)
         self.assertIn('Apply pr-grade lenses L17', prompt)
-        self.assertIn('Open each item under `Outside my lenses` with its rank', prompt)
+        self.assertIn('Another agent ranks each item under `Outside my lenses`', prompt)
         self.assertNotIn('### L9.', prompt)
 
     def test_the_lens_runs_on_any_code_and_says_it_is_off_without_any(self) -> None:
@@ -283,40 +309,6 @@ class OutsideInputTest(Repository):
                 root = self.change(line, name)
                 self.assertEqual('outside-input' in json.loads((root / 'grade.json').read_text())['groups'], runs)
                 self.assertEqual('L17 (off)' in grade_block.merge(root), not runs)
-
-    def test_a_bug_the_lens_saw_outside_its_topic_is_never_dropped(self) -> None:
-        root = self.change("host = request.headers['Referer']")
-        (root / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nIt repeats.\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
-        (root / 'outside-input' / 'grade.md').write_text(
-            'Score: 5/5\nVerified and clear:\nL17 (walked Referer)\nCould not verify: none\n'
-            'Outside my lenses:\n- L9, P1, web.py:1: a missing header crashes the handler\n')
-        out = grade_block.merge(root)
-        self.assertRegex(out, r'(?m)^Score: 4/5$')
-        self.assertRegex(out, r'(?m)^Could not verify: .*a missing header crashes the handler')
-
-    def test_only_a_p3_the_lens_saw_outside_its_topic_leaves_the_score(self) -> None:
-        root = self.change("host = request.headers['Referer']")
-        (root / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nIt repeats.\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
-        lens = ('Score: 5/5\nVerified and clear:\nL17 (walked Referer)\nCould not verify: none\n'
-                'Outside my lenses:\n- L11, {}a.py:2: it repeats\n')
-        for rank, score in (('P3, ', '5/5'), ('P2, ', '4/5'), ('', '4/5')):
-            with self.subTest(rank=rank):
-                (root / 'outside-input' / 'grade.md').write_text(lens.format(rank))
-                self.assertRegex(grade_block.merge(root), rf'(?m)^Score: {score}$')
-
-    def test_the_lens_must_report_and_its_finding_blocks(self) -> None:
-        root = self.change("host = request.headers['Referer']")
-        (root / 'prove' / 'grade.md').write_text('P3 L11 a.py:2 - a nit\nIt repeats.\n\nSuspects:\nS1 noted: P3 (cleanup), a.py:2\n')
-        lens = root / 'outside-input' / 'grade.md'
-        lens.unlink()
-        self.assertNotRegex(grade_block.merge(root), r'(?m)^Score: 5/5$')
-        lens.write_text('Score: 5/5\nBlocking: nothing\nVerified and clear:\nL17 (walked Referer to 1 sink)\nCould not verify: none\n')
-        out = grade_block.merge(root)
-        self.assertRegex(out, r'(?m)^Score: 5/5$')
-        self.assertIn('L17 (walked Referer to 1 sink)', out)
-        lens.write_text('Score: 4/5\nBlocking: x\nP2 L17 web.py:1 - a forged Referer passes\nIt passes.\nVerified and clear:\n'
-                        'Could not verify: none\n')
-        self.assertRegex(grade_block.merge(root), r'(?m)^Score: 4/5$')
 
 
 class CheckTest(unittest.TestCase):

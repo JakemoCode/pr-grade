@@ -6,7 +6,7 @@
     python3 read_first.py split <read root>
 
 Run each from inside the repository, in that order, and dispatch the agents each one prints. No lens is walked but one: a
-change that touches code also gets a grader holding the outside-input lens. The grade block writes every other lens as
+change that touches code also gets a grader holding the outside-input lens, which works while the reader does. The grade block writes every other lens as
 `(off)`, and that one too when no code changed.
 `grade_block.py check` takes such a block only when `readFirst` is true in the base branch's config, and `read` warns when it
 is not.
@@ -15,7 +15,8 @@ is not.
 any round: on a re-grade `--base` is the last commit graded, so the reader sees the fix commits alone. The agents that rank
 and prove are also told where the whole branch began, `--branch-base`, since a bug an earlier round added is not an old one.
 
-`rank` turns the reader's report into suspects, with whatever it wrote outside its numbered items as one more. Up to SPLIT_ABOVE of them go to one `pr-grade:prove` agent, which ranks
+`rank` turns the reader's report into suspects, with whatever it wrote outside its numbered items as one more, and each
+defect the outside-input grader saw outside its lens as another. Up to SPLIT_ABOVE of them go to one `pr-grade:prove` agent, which ranks
 each and proves the P1s and P2s. More go to one that only ranks, writing a line per defect to `ranks.md`.
 
 `split` reads those lines, refuses a suspect left without one, lists each P3 as a finding with no proof, and hands the
@@ -28,8 +29,10 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -63,6 +66,7 @@ LENS_TITLE = re.compile(r'(?m)^###[ \t]+(L\d+)\.[ \t]*(.+?)[ \t]*$')
 SUSPECT_LEAD = re.compile(r'^S\d+ ')
 # agents/prove.md says how an agent answers it.
 OUTSIDE_ITEMS = 'Written outside the numbered items:'
+SIDE_NOTE = 'Seen by the outside-input grader, outside its lens, and not proven:'
 
 
 def ranking_rules(skill: Path) -> str:
@@ -80,6 +84,13 @@ def lens_tags(skill: Path, lens_text: str | None) -> list[tuple[str, str]]:
     return own or LENS_TITLE.findall((skill / 'lenses.md').read_text(encoding='utf-8'))
 
 
+def write_json(path: Path, data: dict) -> None:
+    """Written beside `path` and renamed into place, so a kill leaves the old file or the new one, never half of it."""
+    part = path.with_name(f'{path.name}.part')
+    part.write_text(json.dumps(data, indent=1) + '\n')
+    os.replace(part, path)
+
+
 def fields_of(made: list[str]) -> dict[str, str]:
     return dict(line.split(': ', 1) for line in made if ': ' in line)
 
@@ -88,11 +99,12 @@ def copy_notes(made: list[str]) -> list[str]:
     return [line for line in made if line.startswith(('not linked', 'missing', 'warning', 'note', 'linked'))]
 
 
-def make_copies(state: dict, names: list[str], keeps_proofs: bool = True) -> tuple[Path, dict[str, str], list[str]]:
+def make_copies(state: dict, names: list[str], keeps_proofs: bool = True,
+                into: Path | None = None) -> tuple[Path, dict[str, str], list[str]]:
     root = Path(state['repository'])
     try:
         made = proof_dir.make(root, state['head'], names, grade_mode.load_config(root), Path(tempfile.gettempdir()),
-                              since=state['base'], keeps_proofs=keeps_proofs)
+                              since=state['base'], keeps_proofs=keeps_proofs, into=into)
     except subprocess.CalledProcessError as failed:
         sys.exit(f"read_first: making the proof copies failed at `{' '.join(failed.cmd)}`: {(failed.stderr or '').strip()}")
     fields = fields_of(made)
@@ -123,33 +135,98 @@ def read(args: argparse.Namespace) -> None:
     config = grade_mode.load_config(root)
     state = {'repository': str(root), 'base': fork, 'branchBase': branch_fork, 'head': head, 'settled': args.settled,
              'declined': args.declined, 'change': f'git -C {shlex.quote(str(root))} diff {fork} {head} -- .{excludes}',
-             'outside': bool(grade_mode.code_files(changed, config))}
+             'outsideLens': outside_lens(root, config)}
     base_config = git(root, 'show', f'{branch_base}:{grade_mode.CONFIG}', check=False)
     refusable = not grade_mode.load_config(root, base_config.stdout if base_config.returncode == 0 else '')['readFirst']
     copying = grade_mode.scan_proof_copy(config)
     where, fields, notes = make_copies(state, ['read'] if copying else [], keeps_proofs=False)
-    if refusable:
-        # `check` reads the base branch's config, so the branch that turns the setting on cannot use it.
-        print(f'warning: the base branch, {branch_base}, does not set `readFirst` to true in {grade_mode.CONFIG}, so '
-              '`grade_block.py check` refuses the block this grade prints. Dispatch nothing below and grade with the lenses, unless no check reads the block. '
-              f"To drop what this made, remove: {fields['remove']}", file=sys.stderr)
-    (where / STATE).write_text(json.dumps(state, indent=1) + '\n')
+    roots = [where]
+    try:
+        # The grade's own root, which the provers join later. The reader's is apart, since it keeps no proofs.
+        state['outside'] = bool(grade_mode.code_files(changed, config))
+        made = make_copies(state, [OUTSIDE_GROUP] if state['outside'] else [])
+        roots.append(made[0])
+        state['gradeRoot'] = str(made[0])
+        write_json(where / STATE, state)
+        if refusable:
+            # `check` reads the base branch's config, so the branch that turns the setting on cannot use it.
+            print(f'warning: the base branch, {branch_base}, does not set `readFirst` to true in {grade_mode.CONFIG}, so '
+                  '`grade_block.py check` refuses the block this grade prints. Dispatch nothing below and grade with the lenses, '
+                  'unless no check reads the block. To drop what this made, remove: '
+                  f"{fields['remove']}{''.join(' ' + shlex.quote(str(root)) for root in roots[1:])}", file=sys.stderr)
+        print_reads(state, where, fields if copying else None, notes, made if state['outside'] else None)
+    except BaseException:
+        for root in roots:
+            proof_dir.remove(root, drop_proofs=True)
+        raise
+
+
+def outside_lens(root: Path, config: dict) -> str:
+    """The id the outside-input lens goes by. A repository may have a lens of its own under L17, which nobody walks here."""
+    own = own_lenses(root, config)
+    return OUTSIDE_LENS if OUTSIDE_LENS not in own else f'L{max(int(lens[1:]) for lens in own) + 1}'
+
+
+def own_lenses(root: Path, config: dict) -> list[str]:
+    lens_file = root / config['lenses']
+    return grade_block.lens_ids(lens_file.read_text() if lens_file.is_file() else None)
+
+
+def print_reads(state: dict, where: Path, copy: dict[str, str] | None, notes: list[str],
+                outside: tuple[Path, dict[str, str], list[str]] | None) -> None:
+    """Print the reader's dispatch, the outside-input grader's when `outside` holds its copy, and the `rank:` line. `copy` is
+    the reader's own proof copy, or None when the config gives it none."""
+    head = state['head']
     refused = [note for note in notes if note.startswith(('not linked', 'missing'))]
     print('Dispatch one pr-grade:scan agent now, with this line as its prompt, unchanged:\n')
-    print(grade_mode.SCAN_PROMPT.format(base=fork, head=head)
+    print(grade_mode.SCAN_PROMPT.format(base=state['base'], head=head)
           + f' Write the report to {where / grade_mode.SCAN_REPORT} with the Write tool.'
-          + (f" Your proof copy: {fields['copy read']} (a clone of {head} outside the repository, yours alone)."
-             f" Your scratch directory: {fields['scratch read']}." if copying else '')
-          + (f" In your copy: {'; '.join(refused)}." if copying and refused else ''))
-    print('\nWhen it returns, run this. Never read its report:')
+          + (f" Your proof copy: {copy['copy read']} (a clone of {head} outside the repository, yours alone)."
+             f" Your scratch directory: {copy['scratch read']}." if copy else '')
+          + (f" In your copy: {'; '.join(refused)}." if copy and refused else ''))
+    lens = state['outsideLens']
+    if outside:
+        print('\nDispatch one pr-grade:grade agent beside it, in the same message, with this line as its prompt, unchanged. It '
+              'holds the outside-input lens:\n')
+        root, fields, copied = outside
+        skill = HERE.parent
+        text = (skill / OUTSIDE_FILE).read_text(encoding='utf-8')
+        rules = grade_prep.skill_lens_text(grade_prep.skill_texts(skill)[0])
+        if rules is None:
+            sys.exit(f'read_first: {skill} does not hold sections 3 to 5, which the outside-input lens is graded by')
+        dispatch(root / OUTSIDE_GROUP / 'prompt.md',
+                 [f'Apply pr-grade lenses {lens} to the change below.', '',
+                  *prover_block(OUTSIDE_GROUP, root, fields), *change_block(state, copied), '- Lens file: none', '',
+                  'Another agent ranks each item under `Outside my lenses` and proves the serious ones, so prove none of them. '
+                  'Write one item per defect, with its file and line and what breaks.', '',
+                  '===== lens text =====', '', 'This is the whole of your lens and the rules you grade by, so read no '
+                  'other file for them.', '', text[text.index('### '):].replace(OUTSIDE_LENS, lens), '', rules[1]],
+                 state['change'])
+    else:
+        print(f'\nThe change touches no code, so the outside-input lens does not run, and the block says `{lens} '
+              f'{grade_block.OFF}`.')
+    print('\nWhen ' + ('both have' if outside else 'it has') + ' returned, run this. Never read a report:')
     print(f"rank: python3 {shlex.quote(str(HERE / 'read_first.py'))} rank {shlex.quote(str(where))}")
 
 
 def load_state(where: Path) -> dict:
     try:
-        return json.loads((where / STATE).read_text())
+        state = json.loads((where / STATE).read_text())
     except (OSError, ValueError) as failed:
         sys.exit(f'read_first: {where} is not a root `read_first.py read` printed: {failed}')
+    if 'gradeRoot' not in state:
+        sys.exit(f'read_first: another version of this script made {where}. Run `read` again.')
+    if (Path(state['gradeRoot']) / 'grade.json').is_file():
+        sys.exit(f"read_first: this grade was handed out already. Each prover's prompt is in {state['gradeRoot']}/<prover>/prompt.md, "
+                 f"and the merge line is: python3 {shlex.quote(str(HERE / 'grade_block.py'))} merge "
+                 f"{shlex.quote(state['gradeRoot'])}. To start over, run `read` again.")
+    try:
+        # This step is activity, so the next grade's sweep leaves a grade picked up after a week alone.
+        for root in (where, Path(state['gradeRoot'])):
+            os.utime(root / proof_dir.MARKER)
+    except OSError as failed:
+        sys.exit(f'read_first: a root this grade needs is gone: {failed}. Run `read` again.')
+    return state
 
 
 def suspects(where: Path) -> list[str]:
@@ -164,6 +241,25 @@ def suspects(where: Path) -> list[str]:
     if not items:
         sys.exit(f'read_first: the report at {report} is empty. Dispatch the reader again.')
     return [SUSPECT_LEAD.sub('', item, count=1) for item in items] + ([f'{OUTSIDE_ITEMS}\n{rest}'] if rest else [])
+
+
+def side_notes(state: dict) -> tuple[str | None, list[str]]:
+    """The outside-input grader's report, and each defect it saw outside its lens, as it wrote it. No report stops the grade,
+    since what it saw has to be ranked with the reader's bugs. So does one the merge would have to ask it about: the merge
+    reads the text returned here, whatever becomes of the file."""
+    if not state['outside']:
+        return None, []
+    report = Path(state['gradeRoot']) / OUTSIDE_GROUP / 'grade.md'
+    try:
+        text = report.read_text(encoding='utf-8')
+    except (OSError, UnicodeDecodeError) as failed:
+        sys.exit(f'read_first: no report from the outside-input grader at {report}: {failed}. When it stopped at its turn limit, '
+                 'send it: "Stop investigating and write your report now, from what you have." Otherwise dispatch it again.')
+    read = grade_block.read_report(text)
+    if wrong := grade_block.to_rewrite(read, state['outsideLens']):
+        sys.exit('read_first: ask the outside-input grader, in one message, to write its report again, then run this again:\n  '
+                 + '\n  '.join(wrong))
+    return text, grade_block.outside_items(read['fields'])
 
 
 def numbered(items: list[str]) -> str:
@@ -206,23 +302,24 @@ def dispatch(prompt: Path, lines: list[str], change: str) -> None:
 
 def hand_out(read_root: Path, state: dict, jobs: dict[str, tuple[str, list[str]]], listed: str = '',
              ranks: dict[str, list[str]] | None = None) -> None:
-    """Make the proof copies, write each prover's prompt, record the grade for the merge, and print what to run.
+    """Add the proof copies to the grade's root, write each prover's prompt, record the grade for the merge, and print what to run.
     `jobs` maps a prover to its task and its suspects. `listed` is the report the ranker's
     P3s make, which the merge reads as one more group's. `ranks` holds the rank each prover's suspects were given, which the
     merge holds it to."""
-    outside = [OUTSIDE_GROUP] if state['outside'] else []
-    where, fields, notes = make_copies(state, [*jobs, *outside])
+    root = Path(state['gradeRoot'])
+    # `grade.json` is written last and `load_state` found none, so these are what a killed run left.
+    for left in [root / 'prove', *root.glob('prove-*'), root / 'ranked']:
+        shutil.rmtree(left, ignore_errors=True)
+    where, fields, notes = make_copies(state, list(jobs), into=root)
     try:
-        lens_file = Path(state['repository']) / grade_mode.load_config(Path(state['repository']))['lenses']
-        own = grade_block.lens_ids(lens_file.read_text() if lens_file.is_file() else None)
-        # A repository may have a lens of its own under this id, which nobody walks here.
-        outside_lens = OUTSIDE_LENS if OUTSIDE_LENS not in own else f'L{max(int(lens[1:]) for lens in own) + 1}'
+        repository, outside, lens = Path(state['repository']), state['outside'], state['outsideLens']
+        own = own_lenses(repository, grade_mode.load_config(repository))
         meta = {'repository': state['repository'], 'mode': grade_mode.READ_FIRST, 'base': state['base'],
-                'head': state['head'], 'lenses': [*own, outside_lens], 'skipped': own if outside else [*own, outside_lens],
+                'head': state['head'], 'lenses': [*own, lens], 'skipped': own if outside else [*own, lens],
                 'groups': {**({'ranked': []} if listed else {}), **{name: [] for name in jobs},
-                           **{name: [outside_lens] for name in outside}},
-                'suspects': {name: len(items) for name, (_, items) in jobs.items()}, 'ranks': ranks or {}}
-        (where / 'grade.json').write_text(json.dumps(meta, indent=1) + '\n')
+                           **({OUTSIDE_GROUP: [lens]} if outside else {})},
+                'suspects': {name: len(items) for name, (_, items) in jobs.items()}, 'ranks': ranks or {},
+                'reports': {OUTSIDE_GROUP: state['outsideReport']} if outside else {}}
         if listed:
             (where / 'ranked').mkdir()
             (where / 'ranked' / 'grade.md').write_text(listed, encoding='utf-8')
@@ -232,37 +329,25 @@ def hand_out(read_root: Path, state: dict, jobs: dict[str, tuple[str, list[str]]
             dispatch(where / name / 'prompt.md',
                      [f'Task: {task}', '', *prover_block(name, where, fields), *shared(state, notes), '',
                       '===== suspects =====', '', numbered(items)], state['change'])
-        if outside:
-            print('\nDispatch one pr-grade:grade agent beside them, with this line as its prompt, unchanged. It holds the '
-                  'outside-input lens:\n')
-            skill = HERE.parent
-            lens = (skill / OUTSIDE_FILE).read_text(encoding='utf-8')
-            rules = grade_prep.skill_lens_text(grade_prep.skill_texts(skill)[0])
-            if rules is None:
-                sys.exit(f'read_first: {skill} does not hold sections 3 to 5, which the outside-input lens is graded by')
-            dispatch(where / OUTSIDE_GROUP / 'prompt.md',
-                     [f'Apply pr-grade lenses {outside_lens} to the change below.', '',
-                      *prover_block(OUTSIDE_GROUP, where, fields), *change_block(state, notes), '- Lens file: none', '',
-                      'Open each item under `Outside my lenses` with its rank, P1, P2 or P3, by the ranking rules below. No other '
-                      'grader holds those lenses, so the merge counts a P1, a P2, or an item with no rank against the score.', '',
-                      '===== lens text =====', '', 'This is the whole of your lens and the rules you grade by, so read no '
-                      'other file for them.', '', lens[lens.index('### '):].replace(OUTSIDE_LENS, outside_lens), '', rules[1]],
-                     state['change'])
-        else:
-            print(f'\nThe change touches no code, so the outside-input lens does not run, and the block says `{outside_lens} '
-                  f'{grade_block.OFF}`.')
-        print(('\nWhen every one has returned, run' if jobs or outside else 'Nothing ranks P1 or P2, so nothing needs a proof. Run')
+        write_json(where / 'grade.json', meta)
+        print(('\nWhen every one has returned, run' if jobs else 'Nothing ranks P1 or P2, so nothing needs a proof. Run')
               + ' this and paste the block it prints:')
         print(f"merge: python3 {shlex.quote(str(HERE / 'grade_block.py'))} merge {shlex.quote(str(where))}")
         print(f"remove: {fields['remove']} {shlex.quote(str(read_root))}")
     except BaseException:
-        proof_dir.remove(where, drop_proofs=True)
+        # What this call added, and nothing else: the outside-input grader's report and proof tests are here too.
+        for name in [*jobs, 'ranked']:
+            shutil.rmtree(where / name, ignore_errors=True)
+        (where / 'grade.json').unlink(missing_ok=True)
         raise
 
 
 def rank(where: Path) -> None:
     state = load_state(where)
-    items = suspects(where)
+    state['outsideReport'], seen = side_notes(state)
+    items = state['suspects'] = suspects(where) + [f'{SIDE_NOTE}\n{note}' for note in seen]
+    # What was ranked is what `split` hands on, whatever becomes of the reports.
+    write_json(where / STATE, state)
     if len(items) <= SPLIT_ABOVE:
         hand_out(where, state, {'prove': ('rank every suspect, then prove each one you rank P1 or P2.', items)})
         return
@@ -316,20 +401,22 @@ def batches(defects: list[dict]) -> list[list[dict]]:
 
 def split(where: Path) -> None:
     state = load_state(where)
-    items = suspects(where)
+    if 'suspects' not in state:
+        sys.exit(f'read_first: nothing in {where} was ranked yet. Run the rank: line first.')
+    items = state['suspects']
     try:
         text = (where / RANKS).read_text(encoding='utf-8')
     except (OSError, UnicodeDecodeError) as failed:
         sys.exit(f'read_first: no ranks to split at {where / RANKS}: {failed}. Ask the ranker for the file.')
     defects = read_ranks(text, len(items))
     notes = [defect for defect in defects if defect['rank'] == 'P3']
-    listed = '\n\n'.join(f"{defect['line']}\nReported by the first read. Not proven: a P3 gets no proof." for defect in notes)
+    listed = '\n\n'.join(f"{defect['line']}\nReported by a first read. Not proven: a P3 gets no proof." for defect in notes)
     jobs, ranks = {}, {}
     for number, group in enumerate(batches([defect for defect in defects if defect['rank'] != 'P3']), 1):
-        handed = [f"ranked {defect['line']}\nThe reader's words:\n{items[defect['suspect'] - 1]}" for defect in group]
+        handed = [f"ranked {defect['line']}\nAs reported:\n{items[defect['suspect'] - 1]}" for defect in group]
         ranks[f'prove-{number}'] = [defect['rank'] for defect in group]
         jobs[f'prove-{number}'] = ('prove each suspect. Each one is ranked, and the merge holds you to a P1 or P2: refute '
-                                   'it with a test, or it blocks. Settle the ranked defect alone when the reader wrote '
+                                   'it with a test, or it blocks. Settle the ranked defect alone when the report wrote '
                                    'of several.', handed)
     hand_out(where, state, jobs, listed + '\n' if listed else '', ranks)
 

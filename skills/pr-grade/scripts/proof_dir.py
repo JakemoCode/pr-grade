@@ -44,8 +44,8 @@ without `pinnedBy` is always linked:
 
 A linked directory is still the author's: installing into it from a copy changes the author's
 checkout. `remove` deletes the link, never what it points to, and refuses a directory `make` did not
-make. `make` first removes this repository's roots that saw no activity for a week, no copy made and
-no grader's report written, so a grade that died before `remove` leaves nothing behind for long.
+make. `make` first removes this repository's roots that saw no activity for a week, no copy made,
+no grader's report written, and no read-first step run, so a grade that died before `remove` leaves nothing behind for long.
 """
 from __future__ import annotations
 
@@ -178,8 +178,8 @@ def link(repo: Path, sha: str, wanted: list[dict], configured: bool, copies: lis
 
 
 def sweep(parent: Path, repo: Path, now: float) -> None:
-    """Removes this repository's roots that saw no activity for STALE_AFTER: nothing made, and no report
-    written. Age from the root's creation alone deleted a round whose graders had reported but whose
+    """Removes this repository's roots that saw no activity for STALE_AFTER: nothing made, no report
+    written, and no read-first step run on it. Age from the root's creation alone deleted a round whose graders had reported but whose
     coordinator had not merged yet. A root another repository made is that repository's to sweep while
     it exists. One whose repository is gone, such as a removed worktree, or one with no marker, which a
     grader's late report makes after the root was removed, no other make would ever reach, so it is
@@ -209,18 +209,27 @@ def sweep(parent: Path, repo: Path, now: float) -> None:
 
 
 def make(repo: Path, sha: str, names: list[str], config: dict, parent: Path, since: str | None = None,
-         keeps_proofs: bool = True) -> list[str]:
+         keeps_proofs: bool = True, into: Path | None = None) -> list[str]:
     """One copy, one scratch directory, and one `proofs` directory holding an empty `refuted` directory per name
     under a new root in `parent`; returns the lines to print. A failure removes the root before it propagates. With `keeps_proofs`
-    false, as for the first read's root, the marker's third line says SCRATCH, and `remove` keeps nothing."""
+    false, as for the first read's root, the marker's third line says SCRATCH, and `remove` keeps nothing. With `into`, a
+    root an earlier call made, the names are added there, which counts as activity, and a failure removes those names alone."""
     if not all(NAME.fullmatch(n) for n in names) or len(set(names)) != len(names):
         sys.exit(f"copy names must be distinct, made of letters, digits, '-' and '_': {' '.join(names)}")
+    if into is not None:
+        if not _marked(into):
+            sys.exit(f'{into} holds no {MARKER}, so it is not a proof root; nothing was added')
+        if there := [name for name in names if stat_or_none(into / name, follow=False) is not None]:
+            sys.exit(f"{into} already holds {', '.join(there)}; nothing was added")
+        os.utime(into / MARKER)
     wanted = entries(config)
-    sweep(parent, repo, time.time())
+    if into is None:  # A sweep could take `into` itself, when its grade was left idle.
+        sweep(parent, repo, time.time())
     common = (repo / git(repo, 'rev-parse', '--git-common-dir').strip()).resolve()
-    root = Path(tempfile.mkdtemp(prefix=PREFIX, dir=parent)).resolve()
+    root = into or Path(tempfile.mkdtemp(prefix=PREFIX, dir=parent)).resolve()
     try:
-        (root / MARKER).write_text(f'{repo}\n{sha}\n' + ('' if keeps_proofs else f'{SCRATCH}\n'))
+        if into is None:
+            (root / MARKER).write_text(f'{repo}\n{sha}\n' + ('' if keeps_proofs else f'{SCRATCH}\n'))
         lines, copies = [f'root: {root}', f'commit: {sha}'], []
         # LFS content would be fetched from a remote; a pointer is enough to read, and no hook of the
         # author's, global or local, runs in a copy.
@@ -242,7 +251,8 @@ def make(repo: Path, sha: str, names: list[str], config: dict, parent: Path, sin
             copies.append(copy)
         lines += link(repo, sha, wanted, 'proofDir' in config, copies, since)
     except BaseException:
-        shutil.rmtree(root, ignore_errors=True)
+        for made in [root] if into is None else [root / name for name in names]:
+            shutil.rmtree(made, ignore_errors=True)
         raise
     if git(repo, 'rev-parse', 'HEAD').strip() != sha or git(repo, 'status', '--porcelain',
                                                             '--untracked-files=no').strip():

@@ -108,14 +108,14 @@ class SideNotesTest(base.Repository):
         root = self.noted()
         kept = self.outside / 'proofs' / 'forged.py'
         kept.write_text('assert False\n')
-        held = self.outside.parent / 'prove' / 'mine.txt'
-        held.parent.mkdir()
-        held.write_text('here first')
-        self.run_step('rank', str(root), ok=False)
-        self.assertTrue(kept.is_file() and held.is_file() and (self.outside / 'grade.md').is_file())
-        held.unlink()
-        held.parent.rmdir()
+        real, read_first.make_copies = read_first.make_copies, lambda *given, **more: sys.exit('no copies')
+        self.addCleanup(setattr, read_first, 'make_copies', real)
+        with self.assertRaises(SystemExit):
+            read_first.rank(root)
+        read_first.make_copies = real
+        self.assertTrue(kept.is_file() and (self.outside / 'grade.md').is_file())
         self.grade_root(self.run_step('rank', str(root)))
+        self.assertTrue(kept.is_file())
 
     def test_a_ranking_step_that_fails_late_leaves_no_half_made_grade(self) -> None:
         root = self.noted()

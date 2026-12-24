@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import re
 import shlex
 import shutil
@@ -212,6 +213,12 @@ def load_state(where: Path) -> dict:
         sys.exit(f"read_first: this grade was handed out already. Each prover's prompt is in {state['gradeRoot']}/<prover>/prompt.md, "
                  f"and the merge line is: python3 {shlex.quote(str(HERE / 'grade_block.py'))} merge "
                  f"{shlex.quote(state['gradeRoot'])}. To start over, run `read` again.")
+    try:
+        # This step is activity, so the next grade's sweep leaves a grade picked up after a week alone.
+        for root in (where, Path(state['gradeRoot'])):
+            os.utime(root / proof_dir.MARKER)
+    except OSError as failed:
+        sys.exit(f'read_first: a root this grade needs is gone: {failed}. Run `read` again.')
     return state
 
 
@@ -292,7 +299,11 @@ def hand_out(read_root: Path, state: dict, jobs: dict[str, tuple[str, list[str]]
     `jobs` maps a prover to its task and its suspects. `listed` is the report the ranker's
     P3s make, which the merge reads as one more group's. `ranks` holds the rank each prover's suspects were given, which the
     merge holds it to."""
-    where, fields, notes = make_copies(state, list(jobs), into=Path(state['gradeRoot']))
+    root = Path(state['gradeRoot'])
+    # `grade.json` is written last and `load_state` found none, so these are what a killed run left.
+    for left in [root / 'prove', *root.glob('prove-*'), root / 'ranked']:
+        shutil.rmtree(left, ignore_errors=True)
+    where, fields, notes = make_copies(state, list(jobs), into=root)
     try:
         repository, outside, lens = Path(state['repository']), state['outside'], state['outsideLens']
         own = own_lenses(repository, grade_mode.load_config(repository))
@@ -302,7 +313,6 @@ def hand_out(read_root: Path, state: dict, jobs: dict[str, tuple[str, list[str]]
                            **({OUTSIDE_GROUP: [lens]} if outside else {})},
                 'suspects': {name: len(items) for name, (_, items) in jobs.items()}, 'ranks': ranks or {},
                 'reports': {OUTSIDE_GROUP: state['outsideReport']} if outside else {}}
-        (where / 'grade.json').write_text(json.dumps(meta, indent=1) + '\n')
         if listed:
             (where / 'ranked').mkdir()
             (where / 'ranked' / 'grade.md').write_text(listed, encoding='utf-8')
@@ -312,6 +322,9 @@ def hand_out(read_root: Path, state: dict, jobs: dict[str, tuple[str, list[str]]
             dispatch(where / name / 'prompt.md',
                      [f'Task: {task}', '', *prover_block(name, where, fields), *shared(state, notes), '',
                       '===== suspects =====', '', numbered(items)], state['change'])
+        # Renamed into place, so a kill never leaves half of it: the file says the hand-out finished.
+        (where / 'grade.json.part').write_text(json.dumps(meta, indent=1) + '\n')
+        os.replace(where / 'grade.json.part', where / 'grade.json')
         print(('\nWhen every one has returned, run' if jobs else 'Nothing ranks P1 or P2, so nothing needs a proof. Run')
               + ' this and paste the block it prints:')
         print(f"merge: python3 {shlex.quote(str(HERE / 'grade_block.py'))} merge {shlex.quote(str(where))}")

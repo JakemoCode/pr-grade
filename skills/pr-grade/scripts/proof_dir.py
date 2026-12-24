@@ -213,7 +213,7 @@ def make(repo: Path, sha: str, names: list[str], config: dict, parent: Path, sin
     """One copy, one scratch directory, and one `proofs` directory holding an empty `refuted` directory per name
     under a new root in `parent`; returns the lines to print. A failure removes the root before it propagates. With `keeps_proofs`
     false, as for the first read's root, the marker's third line says SCRATCH, and `remove` keeps nothing. With `into`, a
-    root an earlier call made, the names are added there, and a failure removes what this call added alone."""
+    root an earlier call made, the names are added there, which counts as activity, and a failure removes those names alone."""
     if not all(NAME.fullmatch(n) for n in names) or len(set(names)) != len(names):
         sys.exit(f"copy names must be distinct, made of letters, digits, '-' and '_': {' '.join(names)}")
     if into is not None:
@@ -221,6 +221,7 @@ def make(repo: Path, sha: str, names: list[str], config: dict, parent: Path, sin
             sys.exit(f'{into} holds no {MARKER}, so it is not a proof root; nothing was added')
         if there := [name for name in names if stat_or_none(into / name, follow=False) is not None]:
             sys.exit(f"{into} already holds {', '.join(there)}; nothing was added")
+        os.utime(into / MARKER)
     wanted = entries(config)
     if into is None:  # A sweep could take `into` itself, when its grade was left idle.
         sweep(parent, repo, time.time())

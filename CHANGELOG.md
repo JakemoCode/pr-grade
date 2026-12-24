@@ -16,7 +16,7 @@ A read-first grade ranks and proves what its outside-input grader sees outside i
   - **Seen on:** a benchmark of 0.22.0 on 15 public pull requests. 26 of its 30 unproven blocking claims were such notes. At least 12 repeated a proven finding, one had been refuted by a test in the same grade, and one was an opening sentence.
 - `skills/pr-grade/scripts/grade_block.py`: changed the merge to read the outside-input report as `rank` read it, and to hold the score when the file has changed since.
 - `skills/pr-grade/scripts/read_first.py`: changed `rank` to refuse an outside-input report that leaves its lens unaccounted, or holds a line the merge would read as no finding or no note, and to print what to ask its grader for.
-- `skills/pr-grade/scripts/proof_dir.py`: added `into` to `make`, which adds copies to a root an earlier call made, so the provers join the outside-input grader in one root and `remove` keeps or drops a whole grade.
+- `skills/pr-grade/scripts/proof_dir.py`: added `into` to `make`, which adds copies to a root an earlier call made, so the provers join the outside-input grader in one root and `remove` keeps or drops a whole grade. A `rank` or `split` that was killed can be run again.
 
 ## 0.22.0
 

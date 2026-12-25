@@ -59,15 +59,15 @@ import tempfile
 from pathlib import Path
 
 MODES = ('in-thread', 'subagent', 'fan-out')
-# The mode of a grade read_first.py ran, which walks no lens. It is not on the scale above: only `readFirst` allows it.
+# The mode of a grade read_first.py ran, which walks no lens. It is not on the scale above: `readFirst` allows it, and `false` there refuses it.
 READ_FIRST = 'read-first'
 CONFIG = '.claude/pr-grade.json'
 # The grade's own rules are silent: a PR that loosens them is grading itself.
 DEFAULTS = {
     'lenses': '.claude/pr-grade-lenses.md',
     'fanOutAbove': 4,
-    # Whether `check` takes a grade read_first.py ran, with every lens off.
-    'readFirst': False,
+    # Whether a change is graded by read_first.py, with every lens off, and `check` takes that grade.
+    'readFirst': True,
     'silent': ['.github/workflows/*', '.husky/*', '.claude/hooks/*', '.claude/settings.json', 'migrations/*',
                '*/migrations/*', CONFIG, '.claude/pr-grade-lenses.md'],
     'silentCommand': None,

@@ -4,7 +4,7 @@ A Claude Code plugin that grades a change the way an external reviewer will, bef
 
 A correctness review asks whether the code does the right thing. The defects that get past one are usually somewhere else: in the operation a timeout stopped waiting for, which still holds its connection; in the second caller nobody had in mind; in the records an older version wrote that the new reader now rejects. One pull request went through two design proposals, an adversarial breaker, two rounds of high-effort review, and six acceptance verifiers, and a bot reviewer still found a P1 in about a minute. Every pass had looked at the connection pool. None asked what happened to the read the timeout abandoned.
 
-pr-grade asks those questions on purpose. It applies fourteen lenses aimed at that class of defect, requires every finding to be proven by running something, and writes a score into the PR body that a CI check can enforce.
+pr-grade has one agent read the change and report every bug it sees, and a second agent, never the session that wrote the code, rank them. A serious bug blocks, and the score goes into the PR body, where a CI check can enforce it. A repository that wants more can turn on the lens grade: fourteen lenses that ask those questions on purpose, with every finding proven by running something.
 
 ## Install
 
@@ -23,7 +23,18 @@ The scripts need Python 3.9 or later and nothing outside the standard library. T
 
 ## What it does
 
-Run your usual code review first, fix what it proves, and commit. Then run `/pr-grade`.
+Commit, then run `/pr-grade`.
+
+1. **Read.** One Opus `pr-grade:scan` agent reads the change and reports every bug it sees.
+2. **Rank.** One `pr-grade:rank` agent ranks each one: P1 or P2 blocks, P3 is a note.
+3. **Score.** `read_first.py block` prints the whole `## Grade` block, ready to paste into the PR body.
+4. **Fix and re-grade.** Whoever fixes a bug writes the test that shows it. The next round reads the fix alone, until nothing blocks.
+
+On 15 public pull requests with 53 known bugs, this listed 38 and blocked on 26, for $1.17 and 3.3 minutes a review. 90 of its 106 blocking findings were real as written, 15 were overstated, and 1 was wrong. See [the read-first grade](skills/pr-grade/read-first.md).
+
+### The lens grade
+
+With `"readFirst": false` in `.claude/pr-grade.json`, `/pr-grade` grades with the lenses. Run your usual code review first, fix what it proves, and commit.
 
 1. **Prepare.** `grade_prep.py` reads the branch and picks a mode from what it touches: grade in the current thread, in one subagent, or fan out one subagent per lens group. It lists the callers of every function the branch modified, scans for check-then-act windows, runs each changed predicate against near misses, replays recorded state through any changed reader, and makes a throwaway clone of the head commit for each grader to run proofs in.
 2. **Grade.** Each `pr-grade:grade` agent applies its lenses to the diff. A finding counts only with a run behind it, usually a test that fails against the unfixed code. Anything a grader believes but cannot demonstrate goes under `Could not verify`. On the first round of a change over 150 changed lines, one Opus `pr-grade:scan` agent reads it first, asked only to report every bug it finds, and its report reaches the grader holding L9 as numbered suspects to prove, refute with a passing test it keeps for the merge to find, or list as not verified.
@@ -35,15 +46,19 @@ Hand the graders the review findings you declined, each with its reason. They tr
 
 ## Why it works
 
+**The author does not judge the bugs.** One agent finds them, another ranks them, and the session that wrote the change does neither. Asked to list every bug and nothing else, a strong model finds nearly all that a longer process does.
+
+**The fix is graded too.** A repair is the most likely place for the next defect. In the run the lenses came from, the fix for one finding introduced the next one three times in a row, with the test suite green each time.
+
+**The grade is bound to a commit.** The block records the SHA it graded, and the check compares it with the PR head through GitHub. A commit pushed after the grade fails the check until it is graded. The check reads its config from the base branch, so a PR cannot loosen the rules it is checked against.
+
+The lens grade adds three more:
+
 **Each lens is a defect that already escaped a careful review.** The lenses are questions a correctness review does not ask by habit. A repository adds its own whenever a reviewer finds something no lens names.
 
 **A finding needs a run.** A failing test, or real inputs producing a wrong state. This keeps plausible-sounding findings out of the score and keeps real ones from being argued away.
 
 **Silent-failure code gets more graders.** Code where a defect would pass every test (CI, gates, persistence, hooks, migrations) raises the mode, and so does code the config has not classified yet. Cheap grading is the failure nobody reports, so unknown code defaults to the expensive side.
-
-**The fix is graded too.** A repair is the most likely place for the next defect. In the run the lenses came from, the fix for one finding introduced the next one three times in a row, with the test suite green each time.
-
-**The grade is bound to a commit.** The block records the SHA it graded, and the check compares it with the PR head through GitHub. A commit pushed after the grade fails the check until it is graded. The check reads its config from the base branch, so a PR cannot loosen the rules it is checked against.
 
 ## The fourteen lenses
 
@@ -70,14 +85,17 @@ The full definitions, with an example each, are in [the skill's `lenses.md`](ski
 
 ## Set up a repository
 
-Every step is optional. With no setup, the generic lenses and default paths apply, and every change to code grades in at least one subagent.
+Every step is optional. With no setup, a change is graded read-first, and `/pr-grade` works as it is.
 
-1. **Classify your code.** Copy [`templates/pr-grade.json`](skills/pr-grade/templates/pr-grade.json) to `.claude/pr-grade.json`. Under `silent`, list paths where a defect would pass every test. Under `ordinary`, list code a test would catch a defect in. Code that neither list names grades as silent.
+**Enforce the grade.** Copy [`templates/pr-grade-check.yml`](skills/pr-grade/templates/pr-grade-check.yml) to `.github/workflows/pr-grade.yml` and make its check required. It fetches the checker from a pinned pr-grade ref, so a PR cannot edit the check that judges it.
+
+The other steps are for the lens grade, and do nothing until `.claude/pr-grade.json` on the base branch sets `"readFirst": false`:
+
+1. **Classify your code.** Copy [`templates/pr-grade.json`](skills/pr-grade/templates/pr-grade.json) to `.claude/pr-grade.json` and set its `readFirst` to `false`. Under `silent`, list paths where a defect would pass every test. Under `ordinary`, list code a test would catch a defect in. Code that neither list names grades as silent.
 2. **Restate the lenses.** Copy [`templates/pr-grade-lenses.md`](skills/pr-grade/templates/pr-grade-lenses.md) to `.claude/pr-grade-lenses.md` and rewrite each lens for your code: its real bounded resources, the callers people forget, how a finding is proven, and the fan-out groups. Where it differs from the skill, it wins. A lens heading you add becomes one the check requires, and a lens without a heading is neither graded nor required. The ids are forgesmith-os's, so a lens file copied before 0.16.0 numbers L9 differently: add headings for L9 to L11 and L14 to L16 as this release defines them, or keep your numbers and set `oldStateLens` and `ambientLens` to the ids your file uses. A config that pinned `oldStateLens: L9` from an earlier template drops the pin when it takes the new headings.
 3. **Declare your formats**, if the code reads records an earlier version wrote: ledgers, structured PR bodies, JSONL logs, config files. See [Declaring a format](#declaring-a-format). This is what gives L14 a replay to work from. Declare an `envSweep` the same way, so L16 runs the tests a change touches under a shifted clock, locale, umask, and filesystem: see [Declaring an env sweep](#declaring-an-env-sweep).
-4. **Enforce the grade.** Copy [`templates/pr-grade-check.yml`](skills/pr-grade/templates/pr-grade-check.yml) to `.github/workflows/pr-grade.yml` and make its check required. It fetches the checker from a pinned pr-grade ref, so a PR cannot edit the check that judges it.
 
-This repository grades itself the same way: see [`.claude/pr-grade.json`](.claude/pr-grade.json) and [`.github/workflows/pr-grade.yml`](.github/workflows/pr-grade.yml).
+This repository grades itself: see [`.claude/pr-grade.json`](.claude/pr-grade.json) and [`.github/workflows/pr-grade.yml`](.github/workflows/pr-grade.yml).
 
 ## Configuration
 
@@ -104,7 +122,7 @@ Every key in `.claude/pr-grade.json` is optional. A key you set replaces its def
 | `sliceLenses` | `true` | Each prompt file also carries the skill's and the lens file's text for the grader's lenses, and every other piece of both, so the grader reads neither file. `false` leaves the lens text out, and the grader reads both itself. Off whenever `promptFiles` is. |
 | `scanAbove` | `150` | A first read runs on round 1 of a `subagent` or `fan-out` grade of more than this many changed lines: the additions plus the deletions in the graders' diff, lock files and `--exclude-path` prefixes left out, a binary file counting none, and a rename counting its edits, or the whole file when one side of it is left out. `0` scans every such grade and `false` none. Off whenever `promptFiles` is. |
 | `scanProofCopy` | `true` | The first read gets a proof copy of the head, with the links a grader's copy gets, and may run a test, a script or an interpreter there. `false` makes no copy, and it reads with git alone, as in 0.19.0. In the repository it runs nothing but git either way. |
-| `readFirst` | `false` | `true` grades read-first: one reader reports every bug, one agent ranks them, and a P1 or P2 blocks. Nothing is proven, the lenses are off, and the block writes each as `(off)`. `check` takes such a block only when the base branch sets this. See [the read-first grade](skills/pr-grade/read-first.md). |
+| `readFirst` | `true` | Grades read-first: one reader reports every bug, one agent ranks them, and a P1 or P2 blocks. Nothing is proven, the lenses are off, the repository's lens file is not read, and the block writes each lens as `(off)`. `false` grades with the lenses, and `check` then refuses a read-first block. It reads the base branch's config. See [the read-first grade](skills/pr-grade/read-first.md). |
 | `proofDir` | `node_modules`, `.venv` | Installed dependencies to link into each proof clone, each with the files that pin it and the command that installs it. |
 | `requireGrade.branches` | every branch | A regex; the check only requires a grade on matching branches. |
 

@@ -7,6 +7,17 @@
 
 Each entry says what changed, where, and why. Under it, **Before** is the old behavior and **Seen on** is the grade that exposed it.
 
+## 0.24.0
+
+A change is graded read-first unless the repository says otherwise.
+
+- `skills/pr-grade/scripts/grade_mode.py`: changed the default of `readFirst` to true.
+  - **Before:** `/pr-grade` walked the fourteen lenses unless a repository set `"readFirst": true`.
+  - **To keep the lenses:** set `"readFirst": false` in `.claude/pr-grade.json` on the base branch. Do this in a repository with its own `.claude/pr-grade-lenses.md`, which a read-first grade does not read.
+  - **With the CI check:** a workflow whose `PR_GRADE_REF` pins a release before this one refuses a read-first block. Move the pin, or set `readFirst` to true or false yourself.
+- `skills/pr-grade/scripts/read_first.py` and `grade_block.py`: changed the warning and the refusal to say that the base branch sets `readFirst` to false.
+- `skills/pr-grade/SKILL.md`: changed the opening to send a change to `read-first.md`, and to keep the rest of the file for the lens grade and for a surface.
+
 ## 0.23.0
 
 A read-first grade, still off by default, now reads, ranks, and blocks. It proves nothing.

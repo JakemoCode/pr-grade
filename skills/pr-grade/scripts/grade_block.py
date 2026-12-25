@@ -328,7 +328,7 @@ def problems(block: dict[str, str] | None, *, pr_files: list[str], lenses: list[
     mode = block.get('Mode', '')
     read_first = mode == grade_mode.READ_FIRST and config.get('readFirst') is True
     if mode == grade_mode.READ_FIRST and not read_first:
-        found.append(f'Graded {mode}, which walks no lens, and the base branch does not set `readFirst` to true in {CONFIG}. '
+        found.append(f'Graded {mode}, which walks no lens, and the base branch sets `readFirst` to false in {CONFIG}. '
                      'Grade it with the lenses.')
     elif not read_first and mode not in MODES:
         found.append(f"Grade mode {mode!r} is not one of {', '.join(MODES)}.")

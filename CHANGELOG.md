@@ -11,7 +11,7 @@ Each entry says what changed, where, and why. Under it, **Before** is the old be
 
 A read-first grade, still off by default, now reads, ranks, and blocks. It proves nothing.
 
-- `skills/pr-grade/scripts/read_first.py`: changed `rank` to hand every suspect to one ranker, and added `block`, which prints the grade its ranks make, with the reader's own words under each P1 and P2.
+- `skills/pr-grade/scripts/read_first.py`: changed `rank` to hand every suspect to one ranker, and added `block`, which prints the grade its ranks make, with the reader's own words under the first P1 or P2 they gave.
   - **Before:** up to four agents tried to prove each P1 and P2 before it blocked.
   - **Seen on:** a benchmark of 0.22.2 on 25 public pull requests. The proofs threw out 1 of 126 serious claims, and one they passed was false. Without them the grade lists as many of the known bugs, 38 of 53, for $1.17 a review in place of $2.24, and blocks on 26 in place of 31.
 - `skills/pr-grade/scripts/read_first.py`: removed `split`, the hand-out to provers, and the outside-input grader.

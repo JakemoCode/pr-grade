@@ -25,7 +25,7 @@ pr-grade: a Claude Code plugin that grades a change through fourteen lenses befo
 
 ## Lens ids
 
-- L1 to L11 and L14 to L17 are in use. L12 and L13 are unassigned. L17 is the read-first grade's alone, in `skills/pr-grade/outside-input.md`.
+- L1 to L11 and L14 to L16 are in use. L12 and L13 are unassigned. L17 was the read-first grade's outside-input lens from 0.22.0 to 0.22.2, so do not reuse it.
 - A new lens takes L18 or later. Check the ids in `skills/pr-grade/lenses.md` first, and never renumber one in use.
 - Keep the `oldStateLens` default at L14 and the `ambientLens` default at L16.
 

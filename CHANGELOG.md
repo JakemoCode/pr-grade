@@ -7,6 +7,20 @@
 
 Each entry says what changed, where, and why. Under it, **Before** is the old behavior and **Seen on** is the grade that exposed it.
 
+## 0.23.0
+
+A read-first grade, still off by default, now reads, ranks, and blocks. It proves nothing.
+
+- `skills/pr-grade/scripts/read_first.py`: changed `rank` to hand every suspect to one ranker, and added `block`, which prints the grade its ranks make, with the reader's own words under the first P1 or P2 they gave.
+  - **Before:** up to four agents tried to prove each P1 and P2 before it blocked.
+  - **Seen on:** a benchmark of 0.22.2 on 25 public pull requests. The proofs threw out 1 of 126 serious claims, and one they passed was false. Without them the grade lists as many of the known bugs, 38 of 53, for $1.17 a review in place of $2.24, and blocks on 26 in place of 31.
+- `skills/pr-grade/scripts/read_first.py`: removed `split`, the hand-out to provers, and the outside-input grader.
+- `skills/pr-grade/outside-input.md`: removed the outside-input lens, L17. 11 of its 15 blocking findings on that benchmark repeated the reader's.
+- `agents/rank.md`: added the agent that ranks, with the ranking rules of `agents/prove.md`, which is removed.
+- `skills/pr-grade/scripts/grade_block.py`: removed the `noted` and `predates` verdicts, and the rest of what only a prover's or the outside-input grader's report used.
+- `skills/pr-grade/scripts/proof_dir.py`: removed the option to add copies to a root an earlier call made.
+- `skills/pr-grade/read-first.md`: changed how a finding is fixed. The fixer writes the test that shows it, and a finding no test can show goes to the user, since nothing in the grade can overrule it.
+
 ## 0.22.2
 
 A repository may hold a file that is not UTF-8, and a change may touch one.

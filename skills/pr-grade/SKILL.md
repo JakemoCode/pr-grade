@@ -5,7 +5,7 @@ description: Grade a change the way an external reviewer will, before pushing it
 
 # Grading a change before a reviewer does
 
-**When `.claude/pr-grade.json` sets `"readFirst": true`, follow [`read-first.md`](read-first.md) and nothing below, unless its first script warns that the base branch does not set it.** Its one lens is in [`outside-input.md`](outside-input.md), which the script hands to a grader, so never read it.
+**When `.claude/pr-grade.json` sets `"readFirst": true`, follow [`read-first.md`](read-first.md) and nothing below, unless its first script warns that the base branch does not set it.**
 
 A thorough local review is not the same as a good one. One pull request went through two independent design proposals, an adversarial breaker, an arbiter, two rounds of high-effort code review, and six acceptance-criterion verifiers. A bot reviewer then opened it and found a P1 in about a minute.
 

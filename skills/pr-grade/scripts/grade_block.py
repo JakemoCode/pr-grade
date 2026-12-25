@@ -327,7 +327,7 @@ def problems(block: dict[str, str] | None, *, pr_files: list[str], lenses: list[
         return [f"The selector returned mode {required!r}, which is not one of {', '.join(MODES)}."]
     found = []
     mode = block.get('Mode', '')
-    read_first = mode == grade_mode.READ_FIRST and config.get('readFirst', grade_mode.DEFAULTS['readFirst'])
+    read_first = mode == grade_mode.READ_FIRST and config.get('readFirst', grade_mode.DEFAULTS['readFirst']) is True
     if mode == grade_mode.READ_FIRST and not read_first:
         found.append(f'Graded {mode}, which walks no lens, and the base branch sets `readFirst` to false in {CONFIG}. '
                      'Grade it with the lenses.')

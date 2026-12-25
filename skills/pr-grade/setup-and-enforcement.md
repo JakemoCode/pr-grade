@@ -5,7 +5,7 @@ Two optional files at the repository root tune this skill. Read both first when 
 - **`.claude/pr-grade-lenses.md`** restates each lens for this codebase: its real bounded resources, its callers, its proof recipe, its fan-out groups. Where it and this file differ, it wins. [`templates/pr-grade-lenses.md`](templates/pr-grade-lenses.md) is a starting point.
 - **`.claude/pr-grade.json`** tells the mode selector which paths are silent-failure code and which are ordinary; code it names as neither grades as silent. [`templates/pr-grade.json`](templates/pr-grade.json) shows every key. Its `formats` declare the records the repository keeps, for L14, and its `envSweep` the command that runs the tests a change touches, for L16; one that declares neither pays nothing.
 
-Without them a change is graded read-first, by [`read-first.md`](read-first.md), which applies no lens and has one mode. The lens file still names the ids in its block, and `silent` still decides which later commits make a grade stale. The rest of both files matters once the config sets `"readFirst": false`, and for a surface grade. A lens grade with no lens file applies the generic lenses, and the selector uses its defaults.
+Without them a change is graded read-first, by [`read-first.md`](read-first.md), which applies no lens and has one mode. The lens file still names the ids in its block, and `check` still applies `silent`, `notCode`, `silentCommand` and `requireGrade`. What a lens asks, and which mode a change needs, matter once the config sets `"readFirst": false`, and for a surface grade. A lens grade with no lens file applies the generic lenses, and the selector uses its defaults.
 
 ## 8. Enforce it
 

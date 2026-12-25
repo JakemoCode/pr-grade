@@ -1,6 +1,6 @@
 ## 10. The read-first grade
 
-One reader reports every bug it sees, one agent ranks them, and a P1 or P2 blocks. The lenses are off and nothing is proven. It is how a change is graded unless `.claude/pr-grade.json` sets `"readFirst": false`, and `grade_block.py check` refuses its block when the base branch does. A repository's own lens file is not read either, so one that relies on its lenses sets `false`.
+One reader reports every bug it sees, one agent ranks them, and a P1 or P2 blocks. The lenses are off and nothing is proven. It is how a change is graded unless `.claude/pr-grade.json` sets `"readFirst": false`, and `grade_block.py check` refuses its block when the base branch does. A repository's own lenses are not applied either: its lens headings only name the kinds of defect and the ids in the block. One that relies on its lenses sets `false`.
 
 You run scripts and dispatch agents. You never read the reader's report or rank a suspect: the session that wrote a change does not get to call its own bug a note.
 

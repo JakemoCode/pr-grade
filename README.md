@@ -40,7 +40,7 @@ With `"readFirst": false` in `.claude/pr-grade.json`, `/pr-grade` grades with th
 2. **Grade.** Each `pr-grade:grade` agent applies its lenses to the diff. A finding counts only with a run behind it, usually a test that fails against the unfixed code. Anything a grader believes but cannot demonstrate goes under `Could not verify`. On the first round of a change over 150 changed lines, one Opus `pr-grade:scan` agent reads it first, asked only to report every bug it finds, and its report reaches the grader holding L9 as numbered suspects to prove, refute with a passing test it keeps for the merge to find, or list as not verified.
 3. **Merge and score.** `grade_block.py merge` combines the graders' reports and prints the lowest score the rules allow, what it leaves to your judgment, and the whole `## Grade` block with every finding and its proof, ready to paste into the PR body.
 4. **Fix and re-grade.** Move each finding's proof test to its repository path and commit it alone, then commit the fixes and grade the fix commits alone with `grade_prep.py --base <last graded commit>`. Repeat until a round finds no P1 or P2.
-5. **Enforce.** `grade_block.py check <pr>` refuses a PR whose grade is missing, below 5/5, missing a lens, in a cheaper mode than its files need, or older than its code.
+5. **Enforce.** `grade_block.py check <pr>` refuses a PR whose grade is missing, below 5/5, missing a lens, in a cheaper mode than its files need, or older than its code. A read-first grade has one mode, so only the other rules apply to it.
 
 Hand the graders the review findings you declined, each with its reason. They treat those as known and spend their turns elsewhere. Any review works: Claude Code's `/code-review`, another plugin, a second model, or a person's comments. Without one, pr-grade still runs, but the graders spend turns re-finding what the review would have caught.
 
@@ -89,7 +89,7 @@ Every step is optional. With no setup, a change is graded read-first, and `/pr-g
 
 **Enforce the grade.** Copy [`templates/pr-grade-check.yml`](skills/pr-grade/templates/pr-grade-check.yml) to `.github/workflows/pr-grade.yml` and make its check required. It fetches the checker from a pinned pr-grade ref, so a PR cannot edit the check that judges it.
 
-The other steps are for the lens grade, and do nothing until `.claude/pr-grade.json` on the base branch sets `"readFirst": false`:
+The other steps are for the lens grade, and most of what they set waits until `.claude/pr-grade.json` on the base branch sets `"readFirst": false`. Under a read-first grade, `silent` still decides which later commits make the grade stale, `silentCommand` still runs, and the lens file's headings still name the ids in the block:
 
 1. **Classify your code.** Copy [`templates/pr-grade.json`](skills/pr-grade/templates/pr-grade.json) to `.claude/pr-grade.json` and set its `readFirst` to `false`. Under `silent`, list paths where a defect would pass every test. Under `ordinary`, list code a test would catch a defect in. Code that neither list names grades as silent.
 2. **Restate the lenses.** Copy [`templates/pr-grade-lenses.md`](skills/pr-grade/templates/pr-grade-lenses.md) to `.claude/pr-grade-lenses.md` and rewrite each lens for your code: its real bounded resources, the callers people forget, how a finding is proven, and the fan-out groups. Where it differs from the skill, it wins. A lens heading you add becomes one the check requires, and a lens without a heading is neither graded nor required. The ids are forgesmith-os's, so a lens file copied before 0.16.0 numbers L9 differently: add headings for L9 to L11 and L14 to L16 as this release defines them, or keep your numbers and set `oldStateLens` and `ambientLens` to the ids your file uses. A config that pinned `oldStateLens: L9` from an earlier template drops the pin when it takes the new headings.
@@ -122,7 +122,7 @@ Every key in `.claude/pr-grade.json` is optional. A key you set replaces its def
 | `sliceLenses` | `true` | Each prompt file also carries the skill's and the lens file's text for the grader's lenses, and every other piece of both, so the grader reads neither file. `false` leaves the lens text out, and the grader reads both itself. Off whenever `promptFiles` is. |
 | `scanAbove` | `150` | A first read runs on round 1 of a `subagent` or `fan-out` grade of more than this many changed lines: the additions plus the deletions in the graders' diff, lock files and `--exclude-path` prefixes left out, a binary file counting none, and a rename counting its edits, or the whole file when one side of it is left out. `0` scans every such grade and `false` none. Off whenever `promptFiles` is. |
 | `scanProofCopy` | `true` | The first read gets a proof copy of the head, with the links a grader's copy gets, and may run a test, a script or an interpreter there. `false` makes no copy, and it reads with git alone, as in 0.19.0. In the repository it runs nothing but git either way. |
-| `readFirst` | `true` | Grades read-first: one reader reports every bug, one agent ranks them, and a P1 or P2 blocks. Nothing is proven, the lenses are off, the repository's lens file is not read, and the block writes each lens as `(off)`. `false` grades with the lenses, and `check` then refuses a read-first block. It reads the base branch's config. See [the read-first grade](skills/pr-grade/read-first.md). |
+| `readFirst` | `true` | Grades read-first: one reader reports every bug, one agent ranks them, and a P1 or P2 blocks. Nothing is proven, no lens is applied, the repository's own included, and the block writes each lens id as `(off)`. `false` grades with the lenses, and `check` then refuses a read-first block. It reads the base branch's config. See [the read-first grade](skills/pr-grade/read-first.md). |
 | `proofDir` | `node_modules`, `.venv` | Installed dependencies to link into each proof clone, each with the files that pin it and the command that installs it. |
 | `requireGrade.branches` | every branch | A regex; the check only requires a grade on matching branches. |
 
@@ -206,7 +206,7 @@ P3 src/cache.ts:78 in Cache.evict - eviction log omits the key
 
 P1 means fix before merge, P2 fix or justify, and P3 is a note that leaves the score at 5. A lens skipped by a rule the repository keeps (`grade_prep.py --skip L2`) is written `L2 (not applicable)`.
 
-On a re-grade, `Graded` moves to the last fix commit and `Mode` keeps the whole branch's mode. The check compares `Mode` with every file the PR touches, so a block naming a fix round's lighter mode is refused.
+On a re-grade, `Graded` moves to the last fix commit and `Mode` keeps the whole branch's mode. For a lens grade, the check compares `Mode` with every file the PR touches, so a block naming a fix round's lighter mode is refused.
 
 ## Enforcing it in CI
 
@@ -214,15 +214,16 @@ The workflow template runs `grade_block.py check` on `opened`, `edited`, `synchr
 
 - It counts only the PR's own files, so merging the base branch into the PR does not trip it.
 - It fails closed when GitHub's lists are cut off (3000 PR files, 300 compared files) or when the PR moves during the check.
-- The config and lens file are silent files by default, so a PR that changes them needs a heavier grade.
+- The config and lens file are silent files by default, so a PR that changes them needs a heavier lens grade. A read-first grade has one mode.
 
 ## Skill files
 
-`SKILL.md` is the core: what every grade needs before its graders report. The coordinator reads each file beside it at the step the core names, and a section keeps its number in whichever file holds it.
+`SKILL.md` is the core: where a grade starts, and what a lens grade needs before its graders report. The coordinator reads each file beside it at the step the core names, and a section keeps its number in whichever file holds it.
 
 | File | Sections | Read |
 |---|---|---|
-| `SKILL.md` | 1 the diff, 2 mode and prep, 4 what a finding carries, 6 the report | On every invocation |
+| `SKILL.md` | 1 the diff, 2 mode and prep, 4 what a finding carries, 6 the report | On every invocation. Its first lines send a change to `read-first.md` |
+| `read-first.md` | 10 the read-first grade | To grade a change, unless the repository sets `readFirst` to `false` |
 | `lenses.md` | 3 the fourteen lenses | In-thread only. A grader gets its lenses in its prompt file |
 | `scoring.md` | 5 scoring and settling | Once the graders report, or in-thread before grading |
 | `fix-and-regrade.md` | 7 fix, then re-grade | When a grade holds something to fix |

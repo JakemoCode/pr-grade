@@ -124,7 +124,8 @@ class StepsTest(Repository):
 
     def test_a_suspect_that_holds_two_defects_gives_two_findings(self) -> None:
         out = self.ranked(1, 'S1 P2 L9 a.py:3 - one\nS1 P1 L3 my dir/b.py:4 in f - two\n')
-        self.assertIn('\nP2 L9 a.py:3 - one\n| bug number 1 in a.py\n\nP1 L3 my dir/b.py:4 in f - two\n| bug number 1 in a.py\n', out)
+        self.assertIn('\nP2 L9 a.py:3 - one\n| S1:\n| bug number 1 in a.py\n\nP1 L3 my dir/b.py:4 in f - two\n| Reported with S1, above.\n', out)
+        self.assertRegex(out, r'(?m)^remove: python3 \S+/proof_dir\.py remove ')
         self.assertIn('\nScore: 3/5\n', out)
 
     def test_a_ranked_p2_blocks_with_the_readers_words(self) -> None:

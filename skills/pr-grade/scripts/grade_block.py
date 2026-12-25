@@ -670,8 +670,8 @@ def merge(proof_root: Path, given: dict[str, str] | None = None) -> str:
                 # An open claim outranks a clearance, even another grader's; only a proof outranks it.
                 if not status.get(lens, '').startswith('P'):
                     status[lens] = f'open claim from {group}'
-        outside += [f'{group}: {item}' for item in fields.get('Outside my lenses', [])
-                    if item.lower().rstrip('.') != 'none']
+        raised = [BULLET.sub('', item) for item in fields.get('Outside my lenses', [])]
+        outside += [f'{group}: {item}' for item in raised if item.lower().rstrip('.') != 'none']
         # A field `cleared_field` refuses clears nothing, so each lens its grader holds reads unaccounted.
         verified = cleared_field(fields.get('Verified and clear', [])) or {}
         for lens in held:

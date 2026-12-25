@@ -17,7 +17,7 @@ where the whole branch began, `--branch-base`, since a bug an earlier round adde
 to one `pr-grade:rank` agent, which writes a line per defect to `ranks.md`.
 
 `block` reads those lines, refuses a suspect left without one, and prints the grade: each defect a finding at its rank, a P1 or P2
-with the reader's own words under it. It ends with the `remove:` line.
+with the reader's own words under the first finding they gave. The `remove:` line comes before it.
 """
 from __future__ import annotations
 
@@ -233,7 +233,7 @@ def read_ranks(text: str, handed: int) -> list[dict]:
         if not finding or not 1 <= int(match[1]) <= handed:
             wrong.append(f'not a rank line: {line[:160]}')
             continue
-        found.append({'suspect': int(match[1]), 'rank': finding[1], 'file': finding[3], 'line': match[2]})
+        found.append({'suspect': int(match[1]), 'rank': finding[1], 'line': match[2]})
     missing = [f'S{n}' for n in range(1, handed + 1) if n not in {defect['suspect'] for defect in found}]
     if missing:
         wrong.append(f"no rank for {', '.join(missing)}")
@@ -255,14 +255,20 @@ def block(where: Path) -> None:
         """The reader's words behind a margin, so none reads as a field of the block, or as a finding when it opens with a rank."""
         return ''.join('\n' + ('| Reader: ' if grade_block.OPENS_WITH_RANK.match(line) else '| ') + line for line in item.splitlines())
 
-    report = [defect['line'] + ('' if defect['rank'] == 'P3' else as_read(items[defect['suspect'] - 1]))
-              for defect in read_ranks(text, len(items))]
+    report, printed = [], set()
+    for defect in read_ranks(text, len(items)):
+        finding, suspect = defect['line'], defect['suspect']
+        if defect['rank'] != 'P3':
+            # Once per suspect, since one can yield many findings and a pull request body has a limit.
+            finding += f'\n| Reported with S{suspect}, above.' if suspect in printed else f'\n| S{suspect}:' + as_read(items[suspect - 1])
+            printed.add(suspect)
+        report.append(finding)
     (where / 'ranked').mkdir(exist_ok=True)
     (where / 'ranked' / 'grade.md').write_text('\n\n'.join(report) + '\n', encoding='utf-8')
     lenses = grade_block.lens_ids(own_lenses(root))
     write_json(where / 'grade.json', {'repository': state['repository'], 'mode': grade_mode.READ_FIRST, 'base': state['base'],
                                       'head': state['head'], 'lenses': lenses, 'skipped': lenses, 'groups': {'ranked': []}})
-    print(f"Paste the block below. Then, remove: {state['remove']}\n")
+    print(f"remove: {state['remove']}\n")
     print(grade_block.merge(where))
 
 

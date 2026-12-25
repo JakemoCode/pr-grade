@@ -1,7 +1,7 @@
 {
   "name": "pr-grade",
-  "version": "0.23.0",
-  "description": "Grade a change the way an external reviewer will, before pushing it: fourteen lenses for the defects a review misses, a mode selector that decides how many agents grade, and a checker that refuses a PR without a current grade.",
+  "version": "0.24.0",
+  "description": "Grade a change the way an external reviewer will, before pushing it: one agent reports every bug, a second ranks them, and a checker refuses a PR without a current grade. Fourteen lenses with proofs are there for a repository that wants them.",
   "author": {
     "name": "Jake Mosher"
   },

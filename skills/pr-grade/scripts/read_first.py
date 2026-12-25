@@ -6,8 +6,8 @@
     python3 read_first.py block <read root>
 
 Run each from inside the repository, in that order, and dispatch the agent each of the first two prints. No lens is walked and
-nothing is proven: the grade block writes every lens as `(off)`. `grade_block.py check` takes such a block only when `readFirst`
-is true in the base branch's config, and `read` warns when it is not.
+nothing is proven: the grade block writes every lens as `(off)`. `grade_block.py check` takes such a block unless `readFirst`
+is false in the base branch's config, and `read` warns when it is.
 
 `read` prints the dispatch of one `pr-grade:scan` agent, with the first read's prompt word for word, for any change and
 any round: on a re-grade `--base` is the last commit graded, so the reader sees the fix commits alone. The ranker is also told
@@ -130,8 +130,8 @@ def read(args: argparse.Namespace) -> None:
         state['remove'] = fields['remove']
         write_json(where / STATE, state)
         if refusable:
-            # `check` reads the base branch's config, so the branch that turns the setting on cannot use it.
-            print(f'warning: the base branch, {branch_base}, does not set `readFirst` to true in {grade_mode.CONFIG}, so '
+            # `check` reads the base branch's config, so a branch that takes the `false` away cannot use this grade yet.
+            print(f'warning: the base branch, {branch_base}, sets `readFirst` to false in {grade_mode.CONFIG}, so '
                   '`grade_block.py check` refuses the block this grade prints. Dispatch nothing below and grade with the lenses, '
                   f"unless no check reads the block. To drop what this made, remove: {fields['remove']}", file=sys.stderr)
         print_read(state, where, fields if copying else None, notes)

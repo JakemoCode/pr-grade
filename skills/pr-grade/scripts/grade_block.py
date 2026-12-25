@@ -65,6 +65,7 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Callable
+from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
 
@@ -326,9 +327,9 @@ def problems(block: dict[str, str] | None, *, pr_files: list[str], lenses: list[
         return [f"The selector returned mode {required!r}, which is not one of {', '.join(MODES)}."]
     found = []
     mode = block.get('Mode', '')
-    read_first = mode == grade_mode.READ_FIRST and config.get('readFirst') is True
+    read_first = mode == grade_mode.READ_FIRST and config.get('readFirst', grade_mode.DEFAULTS['readFirst']) is True
     if mode == grade_mode.READ_FIRST and not read_first:
-        found.append(f'Graded {mode}, which walks no lens, and the base branch does not set `readFirst` to true in {CONFIG}. '
+        found.append(f'Graded {mode}, which walks no lens, and the base branch sets `readFirst` to false in {CONFIG}. '
                      'Grade it with the lenses.')
     elif not read_first and mode not in MODES:
         found.append(f"Grade mode {mode!r} is not one of {', '.join(MODES)}.")
@@ -932,7 +933,7 @@ def graded_comparison(repo: str, graded: str, head: str) -> dict:
 def base_file(repo: str, path: str, ref: str) -> str | None:
     """`path` as the base branch has it, or None when it is absent there. The grade's rules come from
     the base, so the PR under check cannot loosen them for itself."""
-    run = subprocess.run(['gh', 'api', f'repos/{repo}/contents/{path}?ref={ref}', '-H',
+    run = subprocess.run(['gh', 'api', f'repos/{repo}/contents/{path}?ref={quote(ref, safe="")}', '-H',
                           'Accept: application/vnd.github.raw'], capture_output=True, text=True)
     if run.returncode == 0:
         return run.stdout

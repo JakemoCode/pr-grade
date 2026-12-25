@@ -1,6 +1,6 @@
 ---
 name: scan
-description: Reads one change before the /pr-grade graders do, with a bare question and nothing else, and writes what it finds to a file that grade_prep.py hands a grader as numbered suspects. Dispatched by the pr-grade skill on round 1 of a large subagent or fan-out grade. Dispatch it with the line `grade_mode.py --scan` prints, unchanged. Read-only on the repository.
+description: Reads one change with a bare question and nothing else, and writes every bug it finds to a file. Dispatched by the pr-grade skill, on every round of a read-first grade, whose ranker gets the file, and on round 1 of a large lens grade, whose graders do. Dispatch it with the line `read_first.py read` or `grade_mode.py --scan` prints, unchanged. Read-only on the repository.
 tools: Read, Glob, Grep, Bash, Write
 model: opus
 effort: high

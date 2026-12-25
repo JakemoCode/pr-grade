@@ -7,13 +7,28 @@
 
 Each entry says what changed, where, and why. Under it, **Before** is the old behavior and **Seen on** is the grade that exposed it.
 
+## 0.24.0
+
+A change is graded read-first unless the repository says otherwise.
+
+- `skills/pr-grade/scripts/grade_mode.py`: changed the default of `readFirst` to true.
+  - **Before:** `/pr-grade` walked the fourteen lenses unless a repository set `"readFirst": true`.
+  - **To keep the lenses:** set `"readFirst": false` in `.claude/pr-grade.json` on the base branch. Do this in a repository with its own `.claude/pr-grade-lenses.md`, whose lenses a read-first grade does not apply.
+  - **With the CI check:** a workflow whose `PR_GRADE_REF` pins a release before this one refuses a read-first block. Move the pin, or set `readFirst` to false. Setting it to true is enough for a pin at 0.23.0.
+  - **With a copied template:** the templates of 0.22.0 to 0.23.0 set `"readFirst": false`, so a config copied from one keeps the lenses. Delete the key to take the new default.
+- `skills/pr-grade/scripts/read_first.py` and `grade_block.py`: changed the warning and the refusal to say that the base branch sets `readFirst` to false.
+- `skills/pr-grade/scripts/grade_block.py`: fixed `check` to encode the base branch's name when it reads that branch's config.
+  - **Before:** a base branch named with `#` or `+` read as one with no config, so its `"readFirst": false` was lost.
+  - **Seen on:** this release's own grade.
+- `skills/pr-grade/SKILL.md`: changed the opening to send a change to `read-first.md`, and to keep the rest of the file for the lens grade and for a surface.
+
 ## 0.23.0
 
 A read-first grade, still off by default, now reads, ranks, and blocks. It proves nothing.
 
 - `skills/pr-grade/scripts/read_first.py`: changed `rank` to hand every suspect to one ranker, and added `block`, which prints the grade its ranks make, with the reader's own words under the first P1 or P2 they gave.
   - **Before:** up to four agents tried to prove each P1 and P2 before it blocked.
-  - **Seen on:** a benchmark of 0.22.2 on 25 public pull requests. The proofs threw out 1 of 126 serious claims, and one they passed was false. Without them the grade lists as many of the known bugs, 38 of 53, for $1.17 a review in place of $2.24, and blocks on 26 in place of 31.
+  - **Seen on:** a benchmark of 0.22.2 on 25 public pull requests. The proofs threw out 1 of 126 serious claims, and one they passed was false. Without them, on the 15 of those with known bugs, the grade lists as many of them, 38 of 53, for $1.17 a review in place of $2.24, and blocks on 26 in place of 31.
 - `skills/pr-grade/scripts/read_first.py`: removed `split`, the hand-out to provers, and the outside-input grader.
 - `skills/pr-grade/outside-input.md`: removed the outside-input lens, L17. 11 of its 15 blocking findings on that benchmark repeated the reader's.
 - `agents/rank.md`: added the agent that ranks, with the ranking rules of `agents/prove.md`, which is removed.

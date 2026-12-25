@@ -1,11 +1,11 @@
 ---
 name: pr-grade
-description: Grade a change the way an external reviewer will, before pushing it. Applies fourteen lenses for the defects a review misses, picks how many agents grade from what the diff touches, and reports a score out of five in a block a PR check can enforce. Use before opening a pull request or marking one ready, when asked for a bot-reviewer-style assessment, or after a bot review finds something the local review missed.
+description: Grade a change the way an external reviewer will, before pushing it. One agent reads the change and reports every bug, a second ranks them, and the serious ones block, with a score out of five in a block a PR check can enforce. A repository can choose the older grade instead, fourteen lenses with proofs. Use before opening a pull request or marking one ready, when asked for a bot-reviewer-style assessment, or after a bot review finds something the local review missed.
 ---
 
 # Grading a change before a reviewer does
 
-**When `.claude/pr-grade.json` sets `"readFirst": true`, follow [`read-first.md`](read-first.md) and nothing below, unless its first script warns that the base branch does not set it.**
+**To grade a change, follow [`read-first.md`](read-first.md) and nothing below.** The rest of this file is the lens grade, for three cases: `.claude/pr-grade.json` sets `"readFirst": false`, the first script of `read-first.md` warns that the base branch does, or you are asked to grade a surface, section 9.
 
 A thorough local review is not the same as a good one. One pull request went through two independent design proposals, an adversarial breaker, an arbiter, two rounds of high-effort code review, and six acceptance-criterion verifiers. A bot reviewer then opened it and found a P1 in about a minute.
 

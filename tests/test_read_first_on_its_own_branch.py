@@ -1,7 +1,6 @@
-"""A branch that turns `readFirst` on must not be sent to a grade `check` is bound to refuse."""
+"""`read` warns only when the base branch turns `readFirst` off, since `check` reads that branch's config."""
 import json
 import re
-import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -11,42 +10,32 @@ import test_read_first as base  # noqa: E402
 
 
 class OwnBranchTest(base.Repository):
-    def test_read_stops_or_warns_when_the_base_does_not_set_read_first(self) -> None:
-        (self.root / '.claude').mkdir()
-        (self.root / '.claude/pr-grade.json').write_text(json.dumps({'readFirst': True}))
+    def configure(self, value: bool) -> None:
+        (self.root / '.claude').mkdir(exist_ok=True)
+        (self.root / '.claude/pr-grade.json').write_text(json.dumps({'readFirst': value}))
         base.git(self.root, 'add', '.')
-        base.git(self.root, 'commit', '-qm', 'turn it on')
-        base_config = base.grade_mode.load_config(self.root, '{}')  # what `check` reads: the base branch's
-        body = (f"## Grade\n\nMode: read-first\nGraded: {'a' * 40}\nScore: 5/5\nBlocking: nothing\n"
-                f'Verified and clear: {base.OFF}\nCould not verify: none\n')
-        refused = base.grade_block.problems(base.grade_block.parse(body), pr_files=['a.py'], lenses=base.LENSES,
-                                            compare={'status': 'identical', 'files': []}, root=self.root,
-                                            config=base_config)
-        self.assertTrue(any('does not set `readFirst`' in p for p in refused), refused)
-        done = subprocess.run([sys.executable, str(base.SCRIPTS / 'read_first.py'), 'read', '--base', 'main'],
-                              cwd=self.root, capture_output=True, text=True)
-        found = re.search(r'(?m)^rank: .* rank (\S+)$', done.stdout)
-        if found:
-            self.roots.append(Path(found[1]))
-        self.assertTrue(done.returncode != 0 or 'base' in done.stderr.lower(),
-                        'read dispatches the whole read-first grade, whose block `check` refuses')
+        base.git(self.root, 'commit', '-qm', f'readFirst {value}')
 
-    def test_no_warning_once_the_base_sets_it_even_on_a_regrade(self) -> None:
+    def read_from(self, start: str) -> str:
+        out = self.run_step('read', '--base', start)
+        self.roots.append(Path(re.search(r'(?m)^rank: .* rank (\S+)$', out)[1]))
+        return out
+
+    def test_a_branch_that_turns_it_on_is_warned_while_the_base_has_it_off(self) -> None:
         base.git(self.root, 'checkout', '-q', 'main')
-        (self.root / '.claude').mkdir()
-        (self.root / '.claude/pr-grade.json').write_text(json.dumps({'readFirst': True}))
-        base.git(self.root, 'add', '.')
-        base.git(self.root, 'commit', '-qm', 'turn it on')
+        self.configure(False)
         base.git(self.root, 'checkout', '-q', 'change')
         base.git(self.root, 'rebase', '-q', 'main')
+        self.configure(True)
+        self.assertIn('warning: the base branch, main, sets `readFirst` to false', self.read_from('main'))
+
+    def test_no_warning_when_the_base_sets_nothing_even_on_a_regrade(self) -> None:
         graded = base.git(self.root, 'rev-parse', 'HEAD')
         (self.root / 'a.py').write_text('x = 2\n')
         base.git(self.root, 'commit', '-qam', 'fix')
         for start in ('main', graded):
             with self.subTest(start=start):
-                out = self.run_step('read', '--base', start)
-                self.roots.append(Path(re.search(r'(?m)^rank: .* rank (\S+)$', out)[1]))
-                self.assertNotIn('warning', out)
+                self.assertNotIn('warning', self.read_from(start))
 
 
 if __name__ == '__main__':

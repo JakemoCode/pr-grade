@@ -226,28 +226,33 @@ class BaseTest(Repository):
                 self.assertIn(f'- Branch base: {main}', prompt)
 
     def test_a_warned_read_says_how_to_remove_its_copy_before_any_dispatch(self) -> None:
-        self.commit('.claude/pr-grade.json', json.dumps({'readFirst': True}), 'turn it on')
+        git(self.root, 'checkout', '-q', 'main')
+        self.commit('.claude/pr-grade.json', json.dumps({'readFirst': False}), 'keep the lenses')
+        git(self.root, 'checkout', '-q', 'change')
+        git(self.root, 'rebase', '-q', 'main')
         # Unbuffered into one stream, as a session reads it.
         done = subprocess.run([sys.executable, '-u', str(SCRIPTS / 'read_first.py'), 'read', '--base', 'main'], cwd=self.root,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True).stdout
         self.roots.append(Path(re.search(r'(?m)^rank: .* rank (\S+)$', done)[1]))
-        self.assertLess(done.index('does not set `readFirst`'), done.index('Dispatch one pr-grade:scan'))
+        self.assertLess(done.index('sets `readFirst` to false'), done.index('Dispatch one pr-grade:scan'))
         self.assertLess(done.index('remove: python3'), done.index('Dispatch one pr-grade:scan'))
 
 
 class CheckTest(unittest.TestCase):
-    def problems(self, mode: str, cleared: str, read_first_on: bool) -> list[str]:
+    def problems(self, mode: str, cleared: str, read_first_on: bool | None) -> list[str]:
+        """What `check` finds under a base branch whose config sets `readFirst` so, or, for None, does not name it."""
         body = (f"## Grade\n\nMode: {mode}\nGraded: {'a' * 40}\nScore: 5/5\nBlocking: nothing\n"
                 f'Verified and clear: {cleared}\nCould not verify: none\n')
         with tempfile.TemporaryDirectory() as tmp:
             git(Path(tmp), 'init', '-q')
-            config = grade_mode.load_config(Path(tmp), json.dumps({'readFirst': read_first_on}))
+            config = grade_mode.load_config(Path(tmp), json.dumps({} if read_first_on is None else {'readFirst': read_first_on}))
             return grade_block.problems(grade_block.parse(body), pr_files=['src/x.py'], lenses=LENSES,
                                         compare={'status': 'identical', 'files': []}, root=Path(tmp), config=config)
 
-    def test_the_base_branch_must_turn_it_on(self) -> None:
-        self.assertEqual(self.problems('read-first', OFF, True), [])
-        self.assertTrue(any('does not set `readFirst`' in p for p in self.problems('read-first', OFF, False)))
+    def test_a_read_first_grade_passes_unless_the_base_branch_turns_it_off(self) -> None:
+        for on in (True, None):
+            self.assertEqual(self.problems('read-first', OFF, on), [])
+        self.assertTrue(any('sets `readFirst` to false' in p for p in self.problems('read-first', OFF, False)))
 
     def test_a_lens_grade_cannot_call_a_lens_off(self) -> None:
         for on in (True, False):
@@ -255,7 +260,8 @@ class CheckTest(unittest.TestCase):
                 ' (off)', '').replace('L2', 'L2 (off)'), on)))
 
     def test_a_lens_grade_still_passes_where_read_first_is_on(self) -> None:
-        self.assertEqual(self.problems('fan-out', ', '.join(LENSES), True), [])
+        for on in (True, None):
+            self.assertEqual(self.problems('fan-out', ', '.join(LENSES), on), [])
 
     def test_read_first_must_be_a_boolean(self) -> None:
         with self.assertRaises(SystemExit):
